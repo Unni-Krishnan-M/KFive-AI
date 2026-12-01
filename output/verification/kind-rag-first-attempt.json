@@ -1,0 +1,21 @@
+{
+  "status": "FAIL",
+  "startedAt": "2026-11-30T17:09:13.882Z",
+  "origin": "https://kfive.local:8088",
+  "checks": [],
+  "fixtures": [
+    {
+      "id": "6b0dadba93ed630009199636",
+      "email": "kind-rag-ec0c50bdee1ed5c5@example.invalid"
+    },
+    {
+      "id": "6b0dadba93ed63000919963a",
+      "email": "kind-rag-997aeab680ba45fa@example.invalid"
+    }
+  ],
+  "sourceIds": [],
+  "cleanupFailed": true,
+  "finishedAt": "2026-11-30T17:09:15.995Z",
+  "error": "Expected values to be strictly equal:\n\nfalse !== true\n",
+  "subsequentCleanup": "Both recorded ID/email pairs were checked to own zero sources and registry entries, deleted, and absence verified before the successful rerun."
+}

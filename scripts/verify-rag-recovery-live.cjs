@@ -16,7 +16,7 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), label));
 const containers = [];
 const children = new Set();
 const report = { status: 'RUNNING', topology: 'production native API/worker, real host Ollama, isolated MongoDB/Redis/Chroma, Chroma response-delay proxy', checks: [] };
-let api, base, env, mongo, frontend, proxy, gate, chromaUrl, initialVolumes;
+let api, base, env, mongo, frontend, proxy, gate, chromaUrl, initialVolumes, upsertFault;
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 2 * 1024 * 1024 }).trim();
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, title, timeout = 60_000) {
@@ -88,6 +88,14 @@ async function main() {
   proxy = http.createServer(async (req, res) => {
     try {
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      if (req.url.endsWith('/upsert') && upsertFault) {
+        upsertFault.calls.push(Date.now());
+        if (upsertFault.remaining > 0) {
+          upsertFault.remaining--;
+          res.writeHead(503, { 'content-type': 'application/json' }); res.end('{"error":"acceptance outage"}'); return;
+        }
+      }
+
       const upstream = await fetch(`${chromaUrl}${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' },
         ...(['GET', 'HEAD'].includes(req.method) ? {} : { body: Buffer.concat(chunks) }) });
       const data = Buffer.from(await upstream.arrayBuffer());
@@ -127,9 +135,11 @@ async function main() {
   const records = await chroma(`/collections/${ready.collectionId}/get`, { where: { sourceId: source.id }, include: ['embeddings', 'documents', 'metadatas'] });
   assert.ok(records.ids.some(id => id.includes(interrupted.indexingLease.token)), 'real abandoned vectors remain for saturation check');
   const liveIndex = records.metadatas.findIndex(row => row.indexingGeneration === ready.indexingGeneration); assert.ok(liveIndex >= 0);
-  await chroma(`/collections/${ready.collectionId}/upsert`, { ids: Array.from({ length: 100 }, (_, i) => `${source.id}:stale:${i}`),
+  const extraStaleGeneration = crypto.randomUUID();
+  const staleGeneration = i => i < 64 ? interrupted.indexingLease.token : extraStaleGeneration;
+  await chroma(`/collections/${ready.collectionId}/upsert`, { ids: Array.from({ length: 100 }, (_, i) => `${source.id}:${staleGeneration(i)}:${i % 64}`),
     embeddings: Array.from({ length: 100 }, () => records.embeddings[liveIndex]), documents: Array.from({ length: 100 }, () => 'STALE GENERATION MUST NEVER BE RETRIEVED'),
-    metadatas: Array.from({ length: 100 }, (_, i) => ({ ...records.metadatas[liveIndex], indexingGeneration: interrupted.indexingLease.token, chunkIndex: i })) });
+    metadatas: Array.from({ length: 100 }, (_, i) => ({ ...records.metadatas[liveIndex], indexingGeneration: staleGeneration(i), chunkIndex: i % 64 })) });
   const result = await request('/knowledge/query', owner, 'POST', { question: 'What is the observatory launch code?', topK: 3 });
   assert.ok(result.references.length > 0); assert.ok(result.references.every(ref => ref.sourceId === source.id && !ref.snippet.includes('STALE')));
   assert.ok(result.answer.length > 0);
@@ -139,6 +149,34 @@ async function main() {
   await request(`/knowledge/sources/${source.id}`, other, 'DELETE', undefined, 404);
   assert.deepEqual((await request('/knowledge/sources?cursor=', other)).sources, []);
   report.checks.push('Real Chroma excludes 100 stale vectors before ranking; real Phi3 answer cites only the recovered source; second user cannot read/delete it');
+  upsertFault = { remaining: 1, calls: [] };
+  const retry = await create('Transient vector outage');
+  await until(async () => {
+    const row = await sources.findOne({ _id: new ObjectId(retry.id) });
+    return row.status === 'queued' && row.indexingLease?.attempt === 1;
+  }, 'transient requeue');
+  const queued = await sources.findOne({ _id: new ObjectId(retry.id) });
+  assert.equal(queued.indexingLease.expiresAt - queued.updatedAt, 5000);
+  assert.ok(queued.contentSnapshot);
+  await stop(api); await startApi();
+  await until(async () => (await sources.findOne({ _id: new ObjectId(retry.id) })).status === 'ready', 'retry after API restart');
+  const recovered = await sources.findOne({ _id: new ObjectId(retry.id) });
+  assert.equal(recovered.indexingLease.attempt, 2); assert.equal(recovered.contentSnapshot, undefined);
+  assert.equal(recovered.errorCode, undefined); assert.equal(upsertFault.calls.length, 2);
+  assert.ok(upsertFault.calls[1] - upsertFault.calls[0] >= 5000);
+  report.checks.push('Real Chroma adapter 503 requeues with Mongo-time 5s backoff; API restart preserves pending work and attempt 2 publishes real vectors');
+  upsertFault = { remaining: 3, calls: [] };
+  const exhausted = await create('Exhausted vector outage');
+  await until(async () => (await sources.findOne({ _id: new ObjectId(exhausted.id) })).status === 'failed', 'three-attempt exhaustion');
+  const failed = await sources.findOne({ _id: new ObjectId(exhausted.id) });
+  assert.equal(failed.indexingLease.attempt, 3); assert.ok(failed.contentSnapshot);
+  assert.equal(failed.errorCode, 'RAG_VECTOR_STORE_UNAVAILABLE');
+  assert.equal(upsertFault.calls.length, 3);
+  assert.ok(upsertFault.calls[1] - upsertFault.calls[0] >= 5000);
+  assert.ok(upsertFault.calls[2] - upsertFault.calls[1] >= 10000);
+  await delay(2500); assert.equal(upsertFault.calls.length, 3);
+  upsertFault = undefined;
+  report.checks.push('Three real Chroma-adapter 503 responses respect 5s/10s backoff, terminalize with fixed error, retain retry input, and never dispatch attempt 4');
   await browserAcceptance(account, sources);
   await stop(api);
   for (const id of containers) docker('restart', id);
@@ -149,9 +187,68 @@ async function main() {
   const after = await chroma(`/collections/${ready.collectionId}/get`, { where: { indexingGeneration: ready.indexingGeneration }, include: ['metadatas'] });
   assert.ok(after.ids.length > 0);
   report.checks.push('MongoDB/Redis/Chroma and production API restart preserve published source/generation and actual vectors');
+  const registry = db.collection('ragvectorregistries');
+  let registration = await registry.findOne({ collectionId: ready.collectionId });
+  assert.ok(registration); assert.equal(String(registration.ownerId), String(ready.ownerId));
+  await registry.deleteOne({ _id: registration._id });
+  const { ChromaClient } = require('../backend/dist/services/chromaClient');
+  const { enroll } = require('./migrations/20261122-rag-vector-registry.cjs');
+  const vectorClient = new ChromaClient({ baseUrl: env.CHROMA_URL });
+  const dryEnrollment = await enroll(db, vectorClient);
+  assert.ok(dryEnrollment.matched > 0); assert.equal(await registry.countDocuments({}), 0);
+  assert.equal((await enroll(db, vectorClient, true)).inserted, 1);
+  assert.equal((await enroll(db, vectorClient, true)).inserted, 0);
+  registration = await registry.findOne({ collectionId: ready.collectionId });
+  report.checks.push('Read-only inspection and idempotent source-backed enrollment register only matching Mongo/Chroma collection identities without modifying source/vector data');
+  await stop(api); env.RAG_VECTOR_CLEANUP_ENABLED = 'true'; await startApi();
+  await until(async () => {
+    const rows = await chroma(`/collections/${ready.collectionId}/get`, { where: { sourceId: source.id }, include: ['metadatas'] });
+    return rows.ids.length > 0 && rows.metadatas.every(row => row.indexingGeneration === ready.indexingGeneration);
+  }, 'automatic obsolete generation cleanup');
+  const held = arm();
+  const activeSource = await create('Cleanup active writer');
+  await until(() => held.observed, 'active writer vector upsert');
+  const active = await sources.findOne({ _id: new ObjectId(activeSource.id) });
+  const activeVectorId = `${activeSource.id}:${active.indexingLease.token}:0`;
+  const legacyId = new ObjectId();
+  await sources.insertOne({ _id: legacyId, ownerId: ready.ownerId, quotaSlot: 199, sourceKind: 'text', name: 'Legacy cleanup guard',
+    mediaType: 'text/plain', status: 'indexing', characterCount: 1, byteCount: 1, chunkCount: 1, chunkingVersion: 1,
+    contentHash: 'a'.repeat(64), collectionId: ready.collectionId, collectionName: ready.collectionName });
+  const legacyMetadata = { ...records.metadatas[liveIndex], sourceId: String(legacyId) };
+  delete legacyMetadata.indexingGeneration;
+  await chroma(`/collections/${ready.collectionId}/upsert`, { ids: [`${legacyId}:0`], embeddings: [records.embeddings[liveIndex]],
+    documents: ['Legacy indexing writer'], metadatas: [legacyMetadata] });
+  await delay(12000);
+  const protectedRows = await chroma(`/collections/${ready.collectionId}/get`, { ids: [activeVectorId, `${legacyId}:0`], include: ['metadatas'] });
+  assert.equal(protectedRows.ids.length, 2, 'both leased and legacy active writers protected through cleanup scans');
+  held.release();
+  await until(async () => (await sources.findOne({ _id: active._id })).status === 'ready', 'protected active publication');
+  await sources.updateOne({ _id: legacyId }, { $set: { status: 'failed' } });
+  report.checks.push('Production cleanup scans remove 100 obsolete generation vectors, preserve published vectors, and protect leased and legacy active writes across multiple scan intervals');
+
   for (const row of (await request('/knowledge/sources?cursor=', owner)).sources) await request(`/knowledge/sources/${row.id}`, owner, 'DELETE');
   const remaining = await chroma(`/collections/${ready.collectionId}/get`, { where: { ownerId: String(ready.ownerId) }, include: ['metadatas'] });
   assert.equal(remaining.ids.length, 0); assert.equal(await sources.countDocuments({}), 0);
+  await registry.updateOne({ _id: registration._id }, { $set: { namespaceId: '0'.repeat(64) } });
+  await chroma(`/collections/${ready.collectionId}/upsert`, { ids: [records.ids[liveIndex]], embeddings: [records.embeddings[liveIndex]],
+    documents: ['Simulated remote write arriving after source deletion'], metadatas: [records.metadatas[liveIndex]] });
+  await delay(12000);
+  assert.equal((await chroma(`/collections/${ready.collectionId}/get`, { ids: [records.ids[liveIndex]], include: ['metadatas'] })).ids.length, 1, 'unregistered namespace must not authorize deletion');
+  await registry.updateOne({ _id: registration._id }, { $set: { namespaceId: registration.namespaceId } });
+  await until(async () => (await chroma(`/collections/${ready.collectionId}/get`, { ids: [records.ids[liveIndex]], include: ['metadatas'] })).ids.length === 0,
+    'late write cleanup after source deletion');
+  report.checks.push('A valid generation write injected after source deletion is automatically found and removed on a subsequent scan without a retained source or tombstone');
+  report.checks.push('Persisted namespace/collection registration survives source deletion; a mismatched namespace suppresses cleanup until the original registration is restored');
+  await chroma(`/collections/${ready.collectionId}/upsert`, { ids: [records.ids[liveIndex]], embeddings: [records.embeddings[liveIndex]],
+    documents: ['Foreign owner metadata must remain untouched'],
+    metadatas: [{ ...records.metadatas[liveIndex], ownerId: String(new (require('mongoose').Types.ObjectId)()) }] });
+  await delay(12000);
+  assert.equal((await chroma(`/collections/${ready.collectionId}/get`, { ids: [records.ids[liveIndex]], include: ['metadatas'] })).ids.length, 1,
+    'collection registration does not authorize cleanup of another owner metadata');
+  await chroma(`/collections/${ready.collectionId}/delete`, { ids: [records.ids[liveIndex]] });
+  report.checks.push('Foreign-owner orphan metadata remains intact across repeated scans even inside a registered collection; exact synthetic fixture then removed');
+  await registry.deleteOne({ _id: registration._id, ownerId: ready.ownerId });
+
   await db.collection('users').deleteMany({ email: { $in: [account.email, `other-${account.email}`] } });
   report.checks.push('Owner deletion removes current and abandoned vectors; exact two test accounts removed');
 }

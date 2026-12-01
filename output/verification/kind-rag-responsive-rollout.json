@@ -1,0 +1,42 @@
+{
+  "status": "PASS",
+  "at": "2026-12-01T00:57:52.136Z",
+  "previous": "kfive-ai-frontend:rag-responsive-20261201",
+  "next": "kfive-ai-frontend:rag-responsive-20261201-v2",
+  "index": "sha256:ec82df0b6e3b10389277a7b1c0a3c8b3c13c2b01f324223a2711c359af711fdd",
+  "manifest": "sha256:1a5f0489d151020363c8da3687342c16162de7d8e83b9dce1c8d954e861318e0",
+  "protectedObjects": {
+    "pvc": [
+      [
+        "backend-logs",
+        "0afa2a7e-efbf-4b38-ad03-5b162941db23"
+      ],
+      [
+        "backend-uploads",
+        "fc76e355-a73f-4b59-852a-0e0a0d23582a"
+      ],
+      [
+        "chromadb-data",
+        "15669acc-da15-444f-a3f8-163c7b33f4c6"
+      ],
+      [
+        "mongodb-data",
+        "8b7118aa-15fb-4d1d-b4ca-59e3ed3d6f7b"
+      ],
+      [
+        "redis-data",
+        "1e02c323-f984-43fe-9072-3d4e6960351f"
+      ]
+    ],
+    "secret": [
+      [
+        "kfive-local-tls",
+        "5a54dc48-2dd4-4942-a6e0-19c64c97da4e"
+      ],
+      [
+        "kfive-secrets",
+        "14fe2aa3-2bc2-4d9c-b40d-9afcd9da1c51"
+      ]
+    ]
+  }
+}

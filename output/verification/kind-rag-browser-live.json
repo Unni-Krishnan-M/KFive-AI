@@ -1,0 +1,33 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-01T13:31:47.668Z",
+  "origin": "https://kfive.local:8088",
+  "checks": [
+    "Real Chrome login; empty upload rejected without persistence; valid text uploaded through UI",
+    "HTTPS ingestion returns queued; production worker publishes ready using real local embeddings",
+    "Browser automatic ready-state refresh, question submission, answer/reference rendering and three viewport bounds",
+    "Real Phi3 answer with owned source reference; second owner cannot list, delete or query the source",
+    "Backend restart preserves exact published source and retrieves its reference again",
+    "Authenticated reload after backend restart; confirmed browser deletion; no page runtime errors",
+    "Exact accounts, source, vectors and empty owned collection removed; PVC/Secret identities unchanged"
+  ],
+  "frontendImages": [
+    "sha256:2f06054db0c3cf789089cf5eade5e06413b0b441cfe532fb3eb5555ba443f6b4"
+  ],
+  "fixtures": [
+    {
+      "id": "6b0ecc445f8371e42c283138",
+      "email": "kind-rag-aee3fb540d4fc777@example.invalid"
+    },
+    {
+      "id": "6b0ecc445f8371e42c28313d",
+      "email": "kind-rag-869ad2725b55fea9@example.invalid"
+    }
+  ],
+  "sourceIds": [
+    "6b0ecc475f8371e42c28314c"
+  ],
+  "visualBaseline": "INCONCLUSIVE: no committed visual baseline",
+  "accessibility": "Not audited; no conformance claim",
+  "finishedAt": "2026-12-01T13:32:22.802Z"
+}

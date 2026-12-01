@@ -80,12 +80,12 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom'],
-          router: ['react-router-dom'],
-          ui: ['framer-motion', 'lucide-react']
+        manualChunks(id) {
+          if (/[/\\]node_modules[/\\](react|react-dom)[/\\]/.test(id)) return 'vendor';
+          if (/[/\\]node_modules[/\\](react-router|react-router-dom)[/\\]/.test(id)) return 'router';
+          if (/[/\\]node_modules[/\\](framer-motion|lucide-react)[/\\]/.test(id)) return 'ui';
         }
       }
     }

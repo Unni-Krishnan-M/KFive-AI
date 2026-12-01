@@ -1,4 +1,4 @@
-import { BenchmarkRunModel, BenchmarkRunStatus, BenchmarkTimelineType } from '@/models/BenchmarkRun';
+import { BenchmarkRunModel, BenchmarkRunStatus, BenchmarkTimelineType, BENCHMARK_RETENTION_INDEX, BENCHMARK_RETENTION_LIMIT } from '@/models/BenchmarkRun';
 import { ProjectModel } from '@/models/Project';
 import { AiModel, AiProviderClient, AiUsage } from '@/services/ai/types';
 import { withProviderDiscoveryDeadline } from '@/services/ai/providerDeadline';
@@ -94,7 +94,35 @@ export function benchmarkListFilter(ownerId: string, projectId?: string): Record
 }
 
 export const mongooseBenchmarkRunRepository: BenchmarkRunRepository = {
-  async create(value) { return BenchmarkRunModel.create(value) as unknown as Promise<BenchmarkRunRecord>; },
+  async create(value) {
+    await BenchmarkRunModel.init();
+    const index = (await BenchmarkRunModel.collection.indexes()).find(item => item.name === BENCHMARK_RETENTION_INDEX);
+    if (!index?.unique || index.key.ownerId !== 1 || index.key.retentionSlot !== 1 || Object.keys(index.key).length !== 2
+      || JSON.stringify(index.partialFilterExpression) !== JSON.stringify({ retentionSlot: { $type: 'number' } })) {
+      throw new Error('Benchmark retention index is unavailable');
+    }
+    // Existing slotless/invalid records reserve capacity without data changes.
+    // Drain old writers before rollout: legacy records may only decrease after
+    // this snapshot. A slot and its run are inserted/deleted as one document.
+    const rows = await BenchmarkRunModel.find({ ownerId: value.ownerId }).select({ _id: 0, retentionSlot: 1 })
+      .limit(BENCHMARK_RETENTION_LIMIT).lean();
+    const validSlot = (slot: unknown): slot is number => typeof slot === 'number' && Number.isInteger(slot)
+      && slot >= 0 && slot < BENCHMARK_RETENTION_LIMIT;
+    const legacy = rows.filter(row => !validSlot(row.retentionSlot)).length;
+    const used = new Set(rows.flatMap(row => validSlot(row.retentionSlot) ? [row.retentionSlot] : []));
+    if (rows.length < BENCHMARK_RETENTION_LIMIT) {
+      for (let slot = legacy; slot < BENCHMARK_RETENTION_LIMIT; slot++) {
+        if (used.has(slot)) continue;
+        try { return await BenchmarkRunModel.create({ ...value, retentionSlot: slot }) as unknown as BenchmarkRunRecord; }
+        catch (error) {
+          const collision = error as { code?: number; keyPattern?: Record<string, number> };
+          if (collision?.code !== 11000 || collision.keyPattern?.ownerId !== 1 || collision.keyPattern.retentionSlot !== 1
+            || Object.keys(collision.keyPattern).length !== 2) throw error;
+        }
+      }
+    }
+    throw new BenchmarkRunError('The saved benchmark limit has been reached. Delete terminal runs before starting another.', 'BENCHMARK_LIMIT_REACHED', 409);
+  },
   async list(ownerId, projectId, offset, limit) {
     return BenchmarkRunModel.find(benchmarkListFilter(ownerId, projectId)).sort({ createdAt: -1, _id: -1 })
       .skip(offset).limit(limit).lean() as unknown as Promise<BenchmarkRunRecord[]>;
@@ -317,6 +345,7 @@ export class BenchmarkService {
       };
       run = prepared.projectId ? await this.projectLease.run(prepared.projectId, create) : await create();
     } catch (error) {
+      if (error instanceof BenchmarkRunError) throw error;
       if (duplicateOwner(error)) throw new BenchmarkRunError('Only one active benchmark is allowed per owner.', 'BENCHMARK_BUSY', 429);
       if (error instanceof ProjectError) throw new BenchmarkRunError('The project is no longer available for a new benchmark.', 'BENCHMARK_CONFLICT', 409);
       throw new BenchmarkRunError('Benchmark storage is unavailable.', 'BENCHMARK_STORAGE_UNAVAILABLE', 503);

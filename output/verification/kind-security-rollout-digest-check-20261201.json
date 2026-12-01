@@ -1,0 +1,64 @@
+{
+  "status": "FAIL",
+  "startedAt": "2026-12-01T13:30:28.322Z",
+  "specs": [
+    [
+      "frontend",
+      "kfive-ai-frontend:rag-responsive-20261201-v2",
+      "kfive-ai-frontend:security-20261201",
+      "sha256:dc252a87cc8a1885fd13218f47aaee7622078ba9595e6f643bd5ec60fb03e46d"
+    ],
+    [
+      "repository-importer",
+      "kfive-ai-backend:acceptance-20261125",
+      "kfive-ai-backend:security-20261201",
+      "sha256:f9b655904a9e041430ef70c08a8b79ee21e25b1dbe59f76b97de54b66d8d5d64"
+    ],
+    [
+      "backend",
+      "kfive-ai-backend:acceptance-20261125",
+      "kfive-ai-backend:security-20261201",
+      "sha256:f9b655904a9e041430ef70c08a8b79ee21e25b1dbe59f76b97de54b66d8d5d64"
+    ]
+  ],
+  "protectedBefore": {
+    "pvc": [
+      [
+        "backend-logs",
+        "0afa2a7e-efbf-4b38-ad03-5b162941db23"
+      ],
+      [
+        "backend-uploads",
+        "fc76e355-a73f-4b59-852a-0e0a0d23582a"
+      ],
+      [
+        "chromadb-data",
+        "15669acc-da15-444f-a3f8-163c7b33f4c6"
+      ],
+      [
+        "mongodb-data",
+        "8b7118aa-15fb-4d1d-b4ca-59e3ed3d6f7b"
+      ],
+      [
+        "redis-data",
+        "1e02c323-f984-43fe-9072-3d4e6960351f"
+      ]
+    ],
+    "secret": [
+      [
+        "kfive-local-tls",
+        "5a54dc48-2dd4-4942-a6e0-19c64c97da4e"
+      ],
+      [
+        "kfive-secrets",
+        "14fe2aa3-2bc2-4d9c-b40d-9afcd9da1c51"
+      ]
+    ]
+  },
+  "steps": [],
+  "error": "sha256:2f06054db0c3cf789089cf5eade5e06413b0b441cfe532fb3eb5555ba443f6b4",
+  "rollback": [
+    "frontend restored"
+  ],
+  "finishedAt": "2026-12-01T13:30:42.176Z"
+}

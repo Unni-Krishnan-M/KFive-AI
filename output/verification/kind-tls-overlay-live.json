@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "checkedAt": "2026-11-30T17:03:56.271Z",
+  "origin": "https://kfive.local:8088",
+  "routesMatch": true,
+  "certificateMountMatches": true,
+  "mutations": false
+}

@@ -1,0 +1,25 @@
+{
+  "status": "FAIL",
+  "startedAt": "2026-11-30T17:15:49.016Z",
+  "origin": "https://kfive.local:8088",
+  "checks": [
+    "Real Chrome login; empty upload rejected without persistence; valid text uploaded through UI",
+    "HTTPS ingestion returns queued; production worker publishes ready using real local embeddings",
+    "Exact accounts, source, vectors and empty owned collection removed; PVC/Secret identities unchanged"
+  ],
+  "fixtures": [
+    {
+      "id": "6b0daf45d9926815471e3403",
+      "email": "kind-rag-d29272e19ec3494b@example.invalid"
+    },
+    {
+      "id": "6b0daf45d9926815471e3408",
+      "email": "kind-rag-75564a7b2f347ce3@example.invalid"
+    }
+  ],
+  "sourceIds": [
+    "6b0daf48d9926815471e3417"
+  ],
+  "finishedAt": "2026-11-30T17:16:05.962Z",
+  "error": "RAG content scroller overflow at 375"
+}

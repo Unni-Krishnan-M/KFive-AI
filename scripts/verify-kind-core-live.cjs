@@ -38,7 +38,9 @@ function json(response) {
 }
 
 function kubectl(...args) {
-  return execFileSync('kubectl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return execFileSync('kubectl', ['--context', 'kind-kfive', ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 260_000,
+  }).trim();
 }
 
 async function retry(action, attempts = 20) {
@@ -100,6 +102,11 @@ async function main() {
     assert.match(stream.body, /event: completed/);
     assert.doesNotMatch(stream.body, /event: error/);
 
+    const saved = await request(`/api/v1/chat/conversations/${conversationId}`, { token: registered.accessToken });
+    assert.equal(saved.status, 200);
+    const savedConversation = json(saved).data;
+    assert.ok(savedConversation.messages.some((message) => message.role === 'assistant' && message.content.trim().length > 0));
+
     execFileSync('docker', ['restart', 'kfive-kind-ollama-bridge'], { stdio: 'ignore' });
     await retry(async () => {
       const response = await request('/api/v1/models', { token: registered.accessToken, timeout: 10_000 });
@@ -118,6 +125,9 @@ async function main() {
       return response;
     });
     assert.equal(json(login).data.user._id, userId);
+    const restored = await request(`/api/v1/chat/conversations/${conversationId}`, { token: json(login).data.accessToken });
+    assert.equal(restored.status, 200);
+    assert.deepEqual(json(restored).data, savedConversation, 'conversation contents must survive datastore/API restart');
 
     console.log(JSON.stringify({
       frontend: 'passed', readiness: 'passed', socketIo: 'passed', providerModels: 'passed',
@@ -125,9 +135,17 @@ async function main() {
     }, null, 2));
   } finally {
     if (userId) {
-      const cleanup = `db.conversations.deleteMany({userId:ObjectId('${userId}')});db.users.deleteOne({_id:ObjectId('${userId}')})`;
-      kubectl('-n', 'kfive', 'exec', 'statefulset/mongodb', '--', 'sh', '-c',
-        `mongosh --quiet --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin kfive_ai --eval "${cleanup}" >/dev/null`);
+      const cleanup = `const mongoose=require('mongoose');(async()=>{
+        await mongoose.connect(process.env.MONGODB_URL);
+        const db=mongoose.connection.db,id=new mongoose.Types.ObjectId(${JSON.stringify(userId)});
+        const identity={_id:id,email:${JSON.stringify(email)}};
+        if(!await db.collection('users').findOne(identity))throw new Error('identity guard');
+        await db.collection('conversations').deleteMany({userId:id});
+        await db.collection('users').deleteOne(identity);
+        if(await db.collection('conversations').countDocuments({userId:id})||await db.collection('users').countDocuments({_id:id}))throw new Error('cleanup incomplete');
+        await mongoose.disconnect();console.log('KFIVE_CORE_CLEANUP_OK');
+      })().catch(()=>{console.error('Guarded cleanup failed');process.exit(1)});`;
+      assert.equal(kubectl('-n', 'kfive', 'exec', 'deployment/backend', '--', 'node', '-e', cleanup), 'KFIVE_CORE_CLEANUP_OK');
     }
   }
 }

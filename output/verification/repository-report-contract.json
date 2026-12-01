@@ -1,0 +1,11 @@
+{
+  "parentPid": 562061,
+  "childCount": 5,
+  "distinctChildPids": 5,
+  "heartbeatTicks": 69,
+  "reportsMatchDirectAnalyzer": true,
+  "encryptedErrorPreserved": true,
+  "contradictoryChildReportRejected": true,
+  "validReportAfterRejection": true,
+  "remainingChildren": 0
+}

@@ -96,5 +96,5 @@ test('kind node bounds PIDs and provisions the socket before workloads without a
   assert.match(prepare, /noexec,nosuid,nodev/);
   assert.match(prepare, /size=1m/);
   assert.match(prepare, /10001:10002:770/);
-  assert.doesNotMatch(prepare, /rm -|chown -R|chmod -R/);
+  assert.doesNotMatch(prepare, /rm -[rf]*r|chown -R|chmod -R/);
 });

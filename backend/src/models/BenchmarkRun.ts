@@ -1,4 +1,6 @@
 import { Schema, model } from 'mongoose';
+export const BENCHMARK_RETENTION_LIMIT = 100;
+export const BENCHMARK_RETENTION_INDEX = 'benchmark_owner_retention_slot_unique_v1';
 
 export type BenchmarkRunStatus =
   | 'queued'
@@ -116,6 +118,8 @@ const benchmarkRunSchema = new Schema({
   provider: { type: String, maxlength: 100 },
   jobId: { type: String, required: true, immutable: true, maxlength: 100 },
   activeOwnerSlot: { type: Boolean, default: true },
+  retentionSlot: { type: Number, min: 0, max: BENCHMARK_RETENTION_LIMIT - 1, immutable: true, select: false,
+    validate: { validator: (value: number | undefined) => value === undefined || Number.isInteger(value), message: 'Invalid benchmark retention slot' } },
   revision: { type: Number, required: true, min: 1, max: 1_000_000, default: 1 },
   model: {
     requested: { type: modelIdentitySchema, required: true, immutable: true },
@@ -181,5 +185,9 @@ benchmarkRunSchema.index(
   { ownerId: 1 },
   { unique: true, partialFilterExpression: { activeOwnerSlot: true }, name: 'one_active_benchmark_per_owner' }
 );
+
+benchmarkRunSchema.index({ ownerId: 1, retentionSlot: 1 }, {
+  name: BENCHMARK_RETENTION_INDEX, unique: true, partialFilterExpression: { retentionSlot: { $type: 'number' } },
+});
 
 export const BenchmarkRunModel = model('BenchmarkRun', benchmarkRunSchema);

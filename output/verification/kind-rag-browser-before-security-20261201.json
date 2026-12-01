@@ -1,0 +1,33 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-01T00:58:04.200Z",
+  "origin": "https://kfive.local:8088",
+  "checks": [
+    "Real Chrome login; empty upload rejected without persistence; valid text uploaded through UI",
+    "HTTPS ingestion returns queued; production worker publishes ready using real local embeddings",
+    "Browser automatic ready-state refresh, question submission, answer/reference rendering and three viewport bounds",
+    "Real Phi3 answer with owned source reference; second owner cannot list, delete or query the source",
+    "Backend restart preserves exact published source and retrieves its reference again",
+    "Authenticated reload after backend restart; confirmed browser deletion; no page runtime errors",
+    "Exact accounts, source, vectors and empty owned collection removed; PVC/Secret identities unchanged"
+  ],
+  "frontendImages": [
+    "docker.io/library/import-2026-12-01@sha256:ec82df0b6e3b10389277a7b1c0a3c8b3c13c2b01f324223a2711c359af711fdd"
+  ],
+  "fixtures": [
+    {
+      "id": "6b0e1b9c098ab74028eaf67f",
+      "email": "kind-rag-7c565bdb47791821@example.invalid"
+    },
+    {
+      "id": "6b0e1b9d098ab74028eaf683",
+      "email": "kind-rag-c22bd7572a28bcf9@example.invalid"
+    }
+  ],
+  "sourceIds": [
+    "6b0e1b9f098ab74028eaf693"
+  ],
+  "visualBaseline": "INCONCLUSIVE: no committed visual baseline",
+  "accessibility": "Not audited; no conformance claim",
+  "finishedAt": "2026-12-01T00:58:39.155Z"
+}

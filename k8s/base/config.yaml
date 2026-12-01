@@ -18,6 +18,8 @@ data:
   MONGODB_HOST: mongodb
   REDIS_HOST: redis
   CHROMA_URL: http://chromadb:8000
+  RAG_BACKGROUND_INDEXING_ENABLED: "false"
+  RAG_VECTOR_CLEANUP_ENABLED: "false"
   OLLAMA_BASE_URL: http://localhost
   OLLAMA_SOCKET_PATH: /run/ollama-bridge/ollama.sock
   PUBLIC_BASE_URL: http://kfive.local:8088

@@ -23,6 +23,7 @@ export interface EnvironmentConfig {
   redisUrl: string;
   chromaUrl?: string;
   ragBackgroundIndexingEnabled?: boolean;
+  ragVectorCleanupEnabled?: boolean;
   ollamaBaseUrl?: string;
   ollamaSocketPath?: string;
   openaiBaseUrl?: string;
@@ -80,6 +81,7 @@ const schema = Joi.object({
   MONGODB_URL: Joi.string().uri({ scheme: ['mongodb', 'mongodb+srv'] }),
   MONGODB_URI: Joi.string().uri({ scheme: ['mongodb', 'mongodb+srv'] }),
   REDIS_URL: Joi.string().uri({ scheme: ['redis', 'rediss'] }).required(),
+  RAG_VECTOR_CLEANUP_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
   RAG_BACKGROUND_INDEXING_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
   CHROMA_URL: Joi.string().uri({ scheme: ['http', 'https'] }).allow(''),
   OLLAMA_BASE_URL: Joi.string().uri({ scheme: ['http', 'https'] }).allow(''),
@@ -164,6 +166,9 @@ const schema = Joi.object({
     }
   }
 
+  if (value.RAG_VECTOR_CLEANUP_ENABLED && !value.CHROMA_URL) {
+    return helpers.error('any.custom', { message: 'CHROMA_URL is required when RAG_VECTOR_CLEANUP_ENABLED is true' });
+  }
   const provider = value.AI_PROVIDER;
   if (value.OLLAMA_SOCKET_PATH && !['ollama', 'local-ollama', 'remote-ollama'].includes(provider)) {
     return helpers.error('any.custom', { message: 'OLLAMA_SOCKET_PATH is only supported by the Ollama provider' });
@@ -245,6 +250,7 @@ export function parseEnvironment(source: NodeJS.ProcessEnv): EnvironmentConfig {
     redisUrl: value.REDIS_URL,
     chromaUrl: cleanOptional(value.CHROMA_URL),
     ragBackgroundIndexingEnabled: value.RAG_BACKGROUND_INDEXING_ENABLED,
+    ragVectorCleanupEnabled: value.RAG_VECTOR_CLEANUP_ENABLED,
     ollamaBaseUrl: cleanOptional(value.OLLAMA_BASE_URL),
     ollamaSocketPath: cleanOptional(value.OLLAMA_SOCKET_PATH),
     openaiBaseUrl: cleanOptional(value.OPENAI_BASE_URL),

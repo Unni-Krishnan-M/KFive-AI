@@ -18,6 +18,21 @@ test('ordinary quoted development arguments still round-trip', () => {
   assert.deepEqual(parse(quote(args)), args);
 });
 
+test('a token after a comment cannot introduce a new shell command line', () => {
+  for (const separator of ['\n', '\r', '\u2028', '\u2029']) {
+    let result;
+    try {
+      result = quote([{ comment: 'fixture comment' }, `${separator}unexpected`]);
+    } catch (error) {
+      assert.ok(error instanceof TypeError, 'unsafe input must fail with a validation error');
+      continue;
+    }
+    // Quotes following # are comment text; a raw line break would end the
+    // comment even when the serializer appears to put the token in quotes.
+    assert.doesNotMatch(result, /[\n\r\u2028\u2029]/);
+  }
+});
+
 test('development launcher runs two harmless commands successfully', async () => {
   const concurrently = require('concurrently');
   const { result } = concurrently([

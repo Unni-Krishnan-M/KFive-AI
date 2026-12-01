@@ -19,6 +19,9 @@ import {
 import { BenchmarkLeaseHandle } from './benchmarkResourceLease';
 
 const terminalStatus = ['succeeded', 'failed', 'cancelled', 'timed_out', 'output_limit', 'interrupted'] as const;
+const newerFence = (lease: BenchmarkLeaseHandle) => ({ $or: [
+  { 'execution.fence': { $exists: false } }, { 'execution.fence': { $lt: lease.fence } },
+] });
 
 function median(values: number[]): number | undefined {
   if (!values.length) return undefined;
@@ -51,7 +54,9 @@ export class BenchmarkExecutor {
   ) {}
 
   async execute(runId: string, lease: BenchmarkLeaseHandle, cancellationSignal: AbortSignal): Promise<void> {
+    if (lease.signal.aborted) return;
     let run = await this.load(runId);
+    if (lease.signal.aborted) return;
     if (!run || TERMINAL_BENCHMARK_STATUSES.has(run.status)) return;
     if (run.status === 'cancel-requested') { await this.cancel(run, lease); return; }
     if (run.status === 'running' && run.execution?.inFlightCallIndex !== undefined) {
@@ -98,6 +103,7 @@ export class BenchmarkExecutor {
     const timer = setTimeout(() => { state.timedOut = true; controller.abort(); }, remaining); timer.unref();
     try {
       for (let callIndex = run.completedCalls; callIndex < 6; callIndex += 1) {
+        if (lease.signal.aborted) return;
         if (state.leaseLost || state.shutdown || state.cancelled || state.timedOut) throw new Error('aborted');
         run = await this.load(runId) ?? run;
         if (run.status === 'cancel-requested') { state.cancelled = true; controller.abort(); throw new Error('cancelled'); }
@@ -105,8 +111,9 @@ export class BenchmarkExecutor {
         const marked = await this.markCallStarted(run, lease, callIndex);
         if (!marked) return;
         run = marked;
+        if (lease.signal.aborted) return;
         const result = await this.callProvider(client, run, callIndex, controller, state);
-        if (state.leaseLost) return;
+        if (lease.signal.aborted || state.leaseLost) return;
         const current = await this.load(runId);
         if (!current) return;
         if (current.status === 'cancel-requested') { state.cancelled = true; throw new Error('cancelled'); }
@@ -191,10 +198,12 @@ export class BenchmarkExecutor {
   }
 
   private async claim(run: BenchmarkRunRecord, lease: BenchmarkLeaseHandle, startedAt: Date) {
+    if (lease.signal.aborted) return null;
     const revision = run.revision + 1; const now = this.now();
     const initial = run.status === 'queued';
     return BenchmarkRunModel.findOneAndUpdate(
-      { _id: run._id, revision: run.revision, status: run.status, $or: [{ 'execution.inFlightCallIndex': { $exists: false } }, { 'execution.inFlightCallIndex': null }] },
+      { _id: run._id, revision: run.revision, status: run.status, $and: [newerFence(lease),
+        { $or: [{ 'execution.inFlightCallIndex': { $exists: false } }, { 'execution.inFlightCallIndex': null }] }] },
       { $set: { status: 'running', startedAt, provider: run.provider, 'model.actual': run.model.actual ?? run.model.requested,
         execution: { fence: lease.fence, leaseOwner: lease.owner, heartbeatAt: now } }, $inc: { revision: 1 },
         ...(initial ? { $push: { timeline: { $each: [{ revision, sequence: 2, type: 'started', timestamp: now },
@@ -203,6 +212,7 @@ export class BenchmarkExecutor {
     ).lean<BenchmarkRunRecord>();
   }
   private async markCallStarted(run: BenchmarkRunRecord, lease: BenchmarkLeaseHandle, callIndex: number) {
+    if (lease.signal.aborted) return null;
     const revision = run.revision + 1; const timestamp = this.now();
     return BenchmarkRunModel.findOneAndUpdate(
       { _id: run._id, revision: run.revision, status: 'running', completedCalls: callIndex, 'execution.fence': lease.fence,
@@ -214,6 +224,7 @@ export class BenchmarkExecutor {
     ).lean<BenchmarkRunRecord>();
   }
   private async checkpoint(run: BenchmarkRunRecord, lease: BenchmarkLeaseHandle, result: BenchmarkCallResult) {
+    if (lease.signal.aborted) return null;
     const revision = run.revision + 1; const timestamp = this.now();
     return BenchmarkRunModel.findOneAndUpdate(
       { _id: run._id, revision: run.revision, status: 'running', completedCalls: result.callIndex,
@@ -228,6 +239,7 @@ export class BenchmarkExecutor {
     type: 'completed' | 'failed' | 'cancelled', code?: string) {
     let candidate = run; let targetStatus = status; let targetChanges = changes; let targetType = type; let targetCode = code;
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (lease.signal.aborted) return null;
       const timestamp = this.now(); const revision = candidate.revision + 1;
       const updated = await BenchmarkRunModel.findOneAndUpdate(
         { _id: candidate._id, revision: candidate.revision, status: { $in: ['running', 'cancel-requested'] },
@@ -255,13 +267,15 @@ export class BenchmarkExecutor {
     return null;
   }
   private async cancel(run: BenchmarkRunRecord, lease: BenchmarkLeaseHandle) {
-    const claimed = await BenchmarkRunModel.findOneAndUpdate({ _id: run._id, revision: run.revision, status: 'cancel-requested' },
+    if (lease.signal.aborted) return;
+    const claimed = await BenchmarkRunModel.findOneAndUpdate({ _id: run._id, revision: run.revision, status: 'cancel-requested', ...newerFence(lease) },
       { $set: { 'execution.fence': lease.fence, 'execution.leaseOwner': lease.owner }, $inc: { revision: 1 } },
       { new: true }).lean<BenchmarkRunRecord>();
     if (claimed) await this.terminal(claimed, lease, 'cancelled', { completedAt: this.now() }, 'cancelled');
   }
   private async interruptUncertain(run: BenchmarkRunRecord, lease: BenchmarkLeaseHandle) {
-    const claimed = await BenchmarkRunModel.findOneAndUpdate({ _id: run._id, revision: run.revision, status: 'running' },
+    if (lease.signal.aborted) return;
+    const claimed = await BenchmarkRunModel.findOneAndUpdate({ _id: run._id, revision: run.revision, status: 'running', ...newerFence(lease) },
       { $set: { 'execution.fence': lease.fence, 'execution.leaseOwner': lease.owner }, $inc: { revision: 1 } }, { new: true }).lean<BenchmarkRunRecord>();
     if (claimed) await this.terminal(claimed, lease, 'interrupted', { completedAt: this.now(),
       error: { code: 'BENCHMARK_INTERRUPTED', message: 'A worker stopped after this provider call began; the call was not retried.' } },
@@ -272,6 +286,7 @@ export class BenchmarkExecutor {
     await this.terminal(claimed, lease, 'failed', { completedAt: this.now(), error: { code, message } }, 'failed', code);
   }
   private async fencedPatch(run: BenchmarkRunRecord, lease: BenchmarkLeaseHandle, changes: Record<string, unknown>) {
+    if (lease.signal.aborted) return null;
     return BenchmarkRunModel.findOneAndUpdate({ _id: run._id, revision: run.revision, status: 'running',
       'execution.fence': lease.fence, 'execution.leaseOwner': lease.owner },
       { $set: changes, $inc: { revision: 1 } }, { new: true, runValidators: true }).lean<BenchmarkRunRecord>();

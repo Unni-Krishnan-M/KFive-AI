@@ -1,0 +1,36 @@
+{
+  "status": "PASS",
+  "date": "2026-11-25",
+  "command": "node scripts/verify-repository-importer-kubernetes-live.cjs --allow-live-test",
+  "backendImporterImageDigest": "sha256:0cdfe1080aeedb478c55e3f1b202752a8fbea2df093ae1f272c4b902cf82469e",
+  "boundary": {
+    "uid": 10001,
+    "gid": 10002,
+    "socketMode": "0660",
+    "podPidsMax": 256,
+    "memoryBytes": 536870912,
+    "swapBytes": 0,
+    "cpuLimit": 1,
+    "serviceAccountToken": false,
+    "zeroCore": true
+  },
+  "network": {
+    "datastoreDenials": 9,
+    "dnsTcpDenied": true,
+    "positiveControls": 4
+  },
+  "concurrentImports": 2,
+  "workerSamples": {
+    "peak": 2,
+    "samples": 1552
+  },
+  "hostileRejections": 3,
+  "ownerIsolation": true,
+  "unavailableReadAndRecovery": true,
+  "backendRestartPersistence": true,
+  "cleanup": "seven exact identities and their reports",
+  "protectedObjectsUnchanged": true,
+  "composeVolumesUnchanged": true,
+  "scope": "Current-source backend/importer built November 25, local kind; frontend unchanged; not remote acceptance",
+  "importedIndexDigest": "sha256:cb3ae3d755178e4d63e80fff56d2389734eb51b0ffdd5e857109100df9585776"
+}

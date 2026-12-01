@@ -4,6 +4,7 @@ import {
   RepositoryArchiveError,
   RepositoryArchiveErrorCode,
   RepositoryArchiveReport,
+  repositorySignalsForPath,
 } from './repositoryArchiveAnalyzer';
 
 export const REPOSITORY_ARCHIVE_REQUEST_MAGIC = Buffer.from('KFR1');
@@ -43,7 +44,9 @@ function integer(value: unknown, maximum: number): value is number {
 }
 function pathText(value: unknown): value is string {
   return text(value, REPOSITORY_LIMITS.pathBytes) && Buffer.byteLength(value) <= REPOSITORY_LIMITS.pathBytes
-    && !value.startsWith('/') && !value.includes('\\') && !value.split('/').some((part) => !part || part === '.' || part === '..');
+    && !value.startsWith('/') && !/^[a-z]:/i.test(value) && !value.includes('\\')
+    && value === value.normalize('NFC') && value.split('/').length <= REPOSITORY_LIMITS.pathDepth
+    && !value.split('/').some((part) => !part || part === '.' || part === '..' || part !== part.trim() || /[. ]$/.test(part));
 }
 
 export function encodeRepositoryArchiveRequest(request: RepositoryArchiveRequest): Buffer {
@@ -152,7 +155,9 @@ export function validateRepositoryArchiveReport(
     || !integer(summary.packageManifestCount, REPOSITORY_LIMITS.packageManifests) || !integer(summary.testFileCount, summary.fileCount)) return undefined;
   if (!Array.isArray(root.tree) || root.tree.length > REPOSITORY_LIMITS.treeEntries
     || !root.tree.every((item) => { const entry = record(item); return !!entry && exact(entry, ['path', 'type'], ['declaredBytes', 'language'])
-      && pathText(entry.path) && (entry.type === 'file' || entry.type === 'directory')
+      && (entry.type === 'file' ? pathText(entry.path)
+        : entry.type === 'directory' && typeof entry.path === 'string' && entry.path.endsWith('/')
+          && Buffer.byteLength(entry.path) <= REPOSITORY_LIMITS.pathBytes && pathText(entry.path.slice(0, -1)))
       && (entry.declaredBytes === undefined || integer(entry.declaredBytes, REPOSITORY_LIMITS.entryBytes))
       && (entry.language === undefined || text(entry.language, 50)); })) return undefined;
   if (!Array.isArray(root.languages) || root.languages.length > 100 || !root.languages.every((item) => { const entry = record(item); return !!entry
@@ -178,5 +183,79 @@ export function validateRepositoryArchiveReport(
   if (!Array.isArray(root.warnings) || root.warnings.length > 100 || !root.warnings.every((item) => { const entry = record(item); return !!entry
     && exact(entry, ['code', 'message'], ['path']) && text(entry.code, 100) && text(entry.message, 300)
     && (entry.path === undefined || pathText(entry.path)); })) return undefined;
-  return root as unknown as RepositoryArchiveReport;
+  const report = root as unknown as RepositoryArchiveReport;
+  return consistentReport(report) ? report : undefined;
+}
+
+// Metadata-only cross-field checks: never re-open an archive in the API process.
+// Work is bounded by the complete tree and its maximum path depth.
+function consistentReport(report: RepositoryArchiveReport): boolean {
+  const files = new Map<string, number>();
+  const entries = new Map<string, 'file' | 'directory'>();
+  const parents = new Set<string>();
+  const languages = new Map<string, { files: number; declaredBytes: number }>();
+  const expectedSignals: RepositoryArchiveReport['signals'] = [];
+  let directories = 0; let bytes = 0; let depth = 0; let tests = 0;
+  for (const entry of report.tree) {
+    const name = entry.type === 'directory' ? entry.path.slice(0, -1) : entry.path;
+    const key = name.toLowerCase(); const parts = key.split('/');
+    const ancestors = parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join('/'));
+    if (entries.has(key) || ancestors.some(parent => entries.get(parent) === 'file')
+      || (entry.type === 'file' && parents.has(key))) return false;
+    entries.set(key, entry.type); ancestors.forEach(parent => parents.add(parent));
+    depth = Math.max(depth, parts.length);
+    if (entry.type === 'directory') {
+      if (entry.declaredBytes !== undefined || entry.language !== undefined) return false;
+      directories++; continue;
+    }
+    if (entry.declaredBytes === undefined) return false;
+    files.set(entry.path, entry.declaredBytes); bytes += entry.declaredBytes;
+    if (entry.language) {
+      const total = languages.get(entry.language) ?? { files: 0, declaredBytes: 0 };
+      total.files++; total.declaredBytes += entry.declaredBytes; languages.set(entry.language, total);
+    }
+    const signals = repositorySignalsForPath(entry.path);
+    if (signals.some(signal => signal.kind === 'tests')) tests++;
+    expectedSignals.push(...signals.slice(0, 100 - expectedSignals.length));
+  }
+  const summary = report.summary;
+  if (summary.fileCount !== files.size || summary.directoryCount !== directories
+    || summary.declaredUncompressedBytes !== bytes || summary.maxDepth !== depth || summary.testFileCount !== tests
+    || report.languages.length !== languages.size) return false;
+  const languageNames = new Set<string>();
+  for (const language of report.languages) {
+    const expected = languages.get(language.name);
+    if (!expected || languageNames.has(language.name) || language.files !== expected.files || language.declaredBytes !== expected.declaredBytes) return false;
+    languageNames.add(language.name);
+  }
+  if (report.signals.length !== expectedSignals.length || report.signals.some((signal, i) => {
+    const expected = expectedSignals[i];
+    return signal.path !== expected.path || signal.kind !== expected.kind || signal.severity !== expected.severity;
+  })) return false;
+  const manifestPaths = new Set([...files.keys()].filter(name => name.split('/').at(-1)?.toLowerCase() === 'package.json'));
+  const manifests = new Map(report.manifests.map(manifest => [manifest.path, manifest]));
+  if (manifests.size !== report.manifests.length || manifests.size !== manifestPaths.size
+    || [...manifests.keys()].some(name => !manifestPaths.has(name))) return false;
+  if (report.warnings.some(warning => warning.path !== undefined && !files.has(warning.path))) return false;
+  const dependencyKeys = new Set<string>(); const dependencyNames = new Set<string>(); const counts = new Map<string, number>();
+  for (const dependency of report.dependencies) {
+    const key = JSON.stringify([dependency.manifestPath, dependency.kind, dependency.name]);
+    if (!manifests.has(dependency.manifestPath) || dependencyKeys.has(key)) return false;
+    dependencyKeys.add(key); dependencyNames.add(JSON.stringify([dependency.manifestPath, dependency.name]));
+    counts.set(dependency.manifestPath, (counts.get(dependency.manifestPath) ?? 0) + 1);
+  }
+  const capped = report.warnings.some(warning => warning.code === 'DEPENDENCY_LIMIT_REACHED');
+  if (capped && report.dependencies.length !== REPOSITORY_LIMITS.dependencies) return false;
+  for (const manifest of report.manifests) {
+    const count = counts.get(manifest.path) ?? 0;
+    const omitted = report.warnings.some(warning => warning.code === 'SENSITIVE_DEPENDENCY_SPEC_OMITTED' && warning.path === manifest.path);
+    if (count > manifest.dependencyCount || (!capped && !omitted && count !== manifest.dependencyCount)) return false;
+  }
+  const frameworks = new Set<string>();
+  for (const framework of report.frameworks) {
+    const key = JSON.stringify([framework.manifestPath, framework.name]);
+    if (frameworks.has(key) || !dependencyNames.has(JSON.stringify([framework.manifestPath, framework.dependency]))) return false;
+    frameworks.add(key);
+  }
+  return true;
 }

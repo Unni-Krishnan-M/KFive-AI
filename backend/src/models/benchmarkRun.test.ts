@@ -18,6 +18,21 @@ describe('BenchmarkRun model', () => {
     await expect(validRun().validate()).resolves.toBeUndefined();
   });
 
+  it('keeps retention slots private and enforces bounded integer values', async () => {
+    const slot = BenchmarkRunModel.schema.path('retentionSlot');
+    expect(slot.options.select).toBe(false); expect(slot.options.immutable).toBe(true);
+    for (const value of [-1, 100, 1.5, null]) {
+      const run = validRun(); run.set('retentionSlot', value);
+      await expect(run.validate()).rejects.toThrow();
+    }
+    const run = validRun(); run.set('retentionSlot', 99);
+    await expect(run.validate()).resolves.toBeUndefined();
+    expect(BenchmarkRunModel.schema.indexes()).toContainEqual([
+      { ownerId: 1, retentionSlot: 1 }, expect.objectContaining({ unique: true,
+        partialFilterExpression: { retentionSlot: { $type: 'number' } } }),
+    ]);
+  });
+
   it('rejects a mutable suite, too many calls, oversized output, and a UUID-bearing GPU device', async () => {
     const suite = validRun();
     suite.suite!.id = 'custom-suite' as any;

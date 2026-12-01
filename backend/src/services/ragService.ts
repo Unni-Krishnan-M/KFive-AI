@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { registerRagVectorCollection } from './ragVectorRegistry';
 import { RagIndexingClaim, RagIndexingLease, RAG_INDEXING_MAX_ATTEMPTS } from './ragIndexingLease';
 import { Types } from 'mongoose';
 import { ProjectModel } from '@/models/Project';
@@ -127,7 +128,7 @@ export interface RagSourceRepository {
     vectorLocation?: { collectionId: string; collectionName: string },
     claim?: RagIndexingClaim,
     retryable?: boolean
-  ): Promise<void>;
+  ): Promise<boolean>;
   deleteByOwnerAndId(ownerId: string, sourceId: string): Promise<RagSourceRecord | null>;
 }
 
@@ -213,7 +214,7 @@ export const mongooseRagSourceRepository: RagSourceRepository = {
   },
   async markFailed(ownerId, sourceId, errorCode, vectorLocation, claim, retryable) {
     const retry = retryable && claim && claim.attempt < RAG_INDEXING_MAX_ATTEMPTS;
-    await RagSourceModel.updateOne(
+    const result = await RagSourceModel.updateOne(
       { ownerId, ...(claim ? new RagIndexingLease().ownershipFilter(claim)
         : { _id: sourceId, status: 'indexing', 'indexingLease.token': { $exists: false } }) },
       retry ? [{ $set: {
@@ -224,6 +225,7 @@ export const mongooseRagSourceRepository: RagSourceRepository = {
       } }] : { $set: { status: 'failed', errorCode, ...(vectorLocation || {}) } },
       retry ? { timestamps: false } : {}
     );
+    return result.matchedCount === 1;
   },
   async deleteByOwnerAndId(ownerId, sourceId) {
     return RagSourceModel.findOneAndDelete({ _id: sourceId, ownerId }).lean() as unknown as Promise<RagSourceRecord | null>;
@@ -231,6 +233,7 @@ export const mongooseRagSourceRepository: RagSourceRepository = {
 };
 
 export interface RagVectorStore {
+  readonly namespaceId?: string;
   healthCheck(): Promise<boolean>;
   getMaxBatchSize(): Promise<number>;
   getOrCreateCollection(name: string, metadata?: ChromaMetadata): Promise<{
@@ -724,6 +727,9 @@ export class RagService {
       ) {
         throw new RagServiceError('The vector store returned an invalid collection.', 'RAG_VECTOR_STORE_UNAVAILABLE', 503);
       }
+      if (this.vectorStore?.namespaceId) {
+        await registerRagVectorCollection(this.vectorStore.namespaceId, { ...collection, metadata: collection.metadata ?? null }, ownerId);
+      }
       const maxBatch = Math.max(1, Math.min(
         RAG_EMBEDDING_BATCH_SIZE,
         await (this.vectorStore as RagVectorStore).getMaxBatchSize()
@@ -768,20 +774,23 @@ export class RagService {
       }
       return { source: publicSource(ready), created: true };
     } catch (error) {
-      if (collection) {
-        await this.vectorStore?.deleteWhere(
-          collection.id,
-          claim ? { $and: [ownerScopeAndSourceWhere(ownerId, sourceId, input.projectId), { indexingGeneration: { $eq: claim.token } }] } : ownerScopeAndSourceWhere(ownerId, sourceId, input.projectId)
-        ).catch(() => undefined);
-      }
-      await this.repository.markFailed(
+      // An ambiguous publication error may have committed ready in Mongo.
+      // Only a confirmed fenced transition permits removal of this attempt's
+      // vectors; otherwise preserve them for durable reconciliation.
+      const mayClean = await this.repository.markFailed(
         ownerId,
         sourceId,
         fixedFailureCode(error),
         collection ? { collectionId: collection.id, collectionName: collection.name } : undefined,
         claim,
         isRetryableIndexingError(error)
-      ).catch(() => undefined);
+      ).catch(() => false);
+      if (collection && mayClean) {
+        await this.vectorStore?.deleteWhere(
+          collection.id,
+          claim ? { $and: [ownerScopeAndSourceWhere(ownerId, sourceId, input.projectId), { indexingGeneration: { $eq: claim.token } }] } : ownerScopeAndSourceWhere(ownerId, sourceId, input.projectId)
+        ).catch(() => undefined);
+      }
       throw this.normalizeOperationalError(error, 'ingestion');
     }
   }

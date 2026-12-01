@@ -12,6 +12,12 @@ const baseEnvironment = {
 };
 
 describe('parseEnvironment', () => {
+  it('requires an explicit Chroma endpoint for vector cleanup', () => {
+    expect(parseEnvironment(baseEnvironment).ragVectorCleanupEnabled).toBe(false);
+    expect(() => parseEnvironment({ ...baseEnvironment, RAG_VECTOR_CLEANUP_ENABLED: 'true' })).toThrow(/CHROMA_URL/);
+    expect(parseEnvironment({ ...baseEnvironment, RAG_VECTOR_CLEANUP_ENABLED: 'true', CHROMA_URL: 'http://localhost:8000' }).ragVectorCleanupEnabled).toBe(true);
+  });
+
   it('requires the fixed importer socket only in explicit socket mode', () => {
     expect(parseEnvironment(baseEnvironment)).toMatchObject({ repositoryImporterMode: 'process' });
     expect(parseEnvironment({ ...baseEnvironment, REPOSITORY_IMPORTER_MODE: 'socket',

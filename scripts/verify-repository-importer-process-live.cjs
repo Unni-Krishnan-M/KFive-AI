@@ -64,6 +64,14 @@ async function main() {
   try { await isolated(makeZip('secret.txt', 'safe', 1), 'encrypted.zip', 'application/zip'); }
   catch (error) { encryptedCode = error && error.code; }
   assert.equal(encryptedCode, 'REPOSITORY_ARCHIVE_ENCRYPTED');
+  currentStage = 'semantic-response-rejection';
+  const contradictory = { ...direct, summary: { ...direct.summary, fileCount: direct.summary.fileCount + 1 } };
+  const forgedChild = createIsolatedRepositoryZipAnalyzer({ onSpawn: pid => childPids.push(pid), args: ['-e',
+    `process.stdin.resume();process.stdin.on('end',()=>process.stdout.write(${JSON.stringify(JSON.stringify({ v: 1, ok: true, report: contradictory }))}))`,
+  ] });
+  await assert.rejects(() => forgedChild(zip, 'proof.zip', 'application/zip'), error => error.name === 'RepositoryArchiveIsolationError');
+  const recovered = await isolated(zip, 'proof.zip', 'application/zip');
+  assert.deepEqual(recovered, direct);
   await new Promise((resolve) => setTimeout(resolve, 25));
   currentStage = 'cleanup';
   assert.ok(childPids.every((pid) => !isAlive(pid)), 'an analyzer child remained after completion');
@@ -75,6 +83,8 @@ async function main() {
     heartbeatTicks,
     reportsMatchDirectAnalyzer: true,
     encryptedErrorPreserved: true,
+    contradictoryChildReportRejected: true,
+    validReportAfterRejection: true,
     remainingChildren: childPids.filter(isAlive).length,
   }, null, 2));
 }

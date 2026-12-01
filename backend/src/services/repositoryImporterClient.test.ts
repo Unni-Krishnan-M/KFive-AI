@@ -25,16 +25,18 @@ function crc32(content: Buffer): number {
 }
 
 function makeZip(name = 'package.json', content = '{"name":"socket-test"}', flags = 0): Buffer {
-  const nameBytes = Buffer.from(name); const source = Buffer.from(content); const compressed = deflateRawSync(source);
+  const directory = name.endsWith('/'); const method = directory ? 0 : 8;
+  const nameBytes = Buffer.from(name); const source = Buffer.from(directory ? '' : content);
+  const compressed = directory ? source : deflateRawSync(source);
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(flags, 6);
-  local.writeUInt16LE(8, 8); local.writeUInt32LE(crc32(source), 14); local.writeUInt32LE(compressed.length, 18);
+  local.writeUInt16LE(method, 8); local.writeUInt32LE(crc32(source), 14); local.writeUInt32LE(compressed.length, 18);
   local.writeUInt32LE(source.length, 22); local.writeUInt16LE(nameBytes.length, 26);
   const central = Buffer.alloc(46);
   central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE((3 << 8) | 20, 4); central.writeUInt16LE(20, 6);
-  central.writeUInt16LE(flags, 8); central.writeUInt16LE(8, 10); central.writeUInt32LE(crc32(source), 16);
+  central.writeUInt16LE(flags, 8); central.writeUInt16LE(method, 10); central.writeUInt32LE(crc32(source), 16);
   central.writeUInt32LE(compressed.length, 20); central.writeUInt32LE(source.length, 24); central.writeUInt16LE(nameBytes.length, 28);
-  central.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+  central.writeUInt32LE(((directory ? 0o040755 : 0o100644) << 16) >>> 0, 38);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
   end.writeUInt32LE(central.length + nameBytes.length, 12); end.writeUInt32LE(local.length + nameBytes.length + compressed.length, 16);
@@ -78,6 +80,10 @@ describe('repository importer Unix-socket boundary', () => {
         code: 'REPOSITORY_ARCHIVE_ENCRYPTED', statusCode: 400,
       });
       await expect(analyze.isAvailable?.()).resolves.toBe(true);
+      await expect(analyze(makeZip('src/'), 'directories.zip', 'application/zip')).resolves.toMatchObject({
+        summary: { fileCount: 0, directoryCount: 1, declaredUncompressedBytes: 0 },
+        tree: [{ path: 'src/', type: 'directory' }],
+      });
     } finally {
       await importer.close();
     }
@@ -233,5 +239,20 @@ describe('repository importer Unix-socket boundary', () => {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     }
+  });
+
+  it('rejects a well-shaped but contradictory daemon report and accepts recovery', async () => {
+    const zip = makeZip();
+    const report = await analyzeRepositoryZip(zip, 'repository.zip', 'application/zip');
+    let corrupt = true;
+    const importer = await startRepositoryImporterServer({ socketPath, analyzer: async () => ({
+      ...report, summary: { ...report.summary, fileCount: report.summary.fileCount + (corrupt ? 1 : 0) },
+    }) });
+    try {
+      const analyze = createRepositoryImporterAnalyzer({ socketPath });
+      await expect(analyze(zip, 'repository.zip', 'application/zip')).rejects.toBeInstanceOf(RepositoryImporterProtocolError);
+      corrupt = false;
+      await expect(analyze(zip, 'repository.zip', 'application/zip')).resolves.toEqual(report);
+    } finally { await importer.close(); }
   });
 });

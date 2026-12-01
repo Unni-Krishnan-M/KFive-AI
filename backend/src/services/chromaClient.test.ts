@@ -29,6 +29,53 @@ function expectCode(action: Promise<unknown>, code: ChromaClientError['code']) {
 }
 
 describe('ChromaClient', () => {
+  it('binds collection registration to the canonical endpoint, tenant and database', () => {
+    const transport = createTransport();
+    const client = createClient(transport);
+    expect(client.namespaceId).toMatch(/^[a-f0-9]{64}$/);
+    expect(createClient(transport, { baseUrl: 'http://chromadb.test:8000/api/v1/' }).namespaceId).toBe(client.namespaceId);
+    for (const override of [{ tenant: 'different' }, { database: 'different' }, { baseUrl: 'http://another.test' }]) {
+      expect(createClient(transport, override).namespaceId).not.toBe(client.namespaceId);
+    }
+  });
+
+  it('pages metadata without requesting documents or embeddings and deletes exact IDs', async () => {
+    const transport = createTransport();
+    transport.get.mockResolvedValue({ data: [{ id: COLLECTION_ID, name: 'collection', metadata: null }] });
+    transport.post.mockResolvedValueOnce({ data: { ids: ['record'], metadatas: [{ sourceId: 'source' }] } }).mockResolvedValueOnce({ data: null });
+    const client = createClient(transport);
+    expect(await client.listCollections(20, 20)).toHaveLength(1);
+    expect(await client.listRecordMetadata(COLLECTION_ID, 100, 100)).toEqual([{ id: 'record', metadata: { sourceId: 'source' } }]);
+    await client.deleteIds(COLLECTION_ID, ['record']);
+    expect(transport.post).toHaveBeenNthCalledWith(1, `/api/v1/collections/${COLLECTION_ID}/get`, { offset: 100, limit: 100, include: ['metadatas'] });
+    expect(transport.post).toHaveBeenNthCalledWith(2, `/api/v1/collections/${COLLECTION_ID}/delete`, { ids: ['record'] });
+  });
+
+  it('rejects malformed pages and unbounded deletion before destructive operations', async () => {
+    const transport = createTransport(); const client = createClient(transport);
+    await expect(client.listCollections(-1, 20)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(client.listRecordMetadata(COLLECTION_ID, 0, 257)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(client.deleteIds(COLLECTION_ID, [])).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(client.deleteIds(COLLECTION_ID, ['duplicate', 'duplicate'])).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(transport.post).not.toHaveBeenCalled();
+    transport.post.mockResolvedValue({ data: { ids: ['record'], metadatas: [] } });
+    await expect(client.listRecordMetadata(COLLECTION_ID, 0, 100)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+
+  it.each([408, 429, 500, 502, 503, 504])('classifies HTTP %i as transient without exposing remote details', async status => {
+    const transport = createTransport();
+    transport.post.mockRejectedValue({ isAxiosError: true, response: { status, data: 'private backend diagnostic' } });
+    await expect(createClient(transport).getOrCreateCollection('knowledge-fixture')).rejects.toMatchObject({
+      code: 'REQUEST_REJECTED', retryable: true, message: 'The Chroma service rejected the request.',
+    });
+  });
+
+  it.each([400, 401, 403, 404, 409, 422, 501, 505])('keeps HTTP %i terminal', async status => {
+    const transport = createTransport();
+    transport.post.mockRejectedValue({ isAxiosError: true, response: { status } });
+    await expect(createClient(transport).getOrCreateCollection('knowledge-fixture')).rejects.toMatchObject({ retryable: false });
+  });
+
   it('creates a bounded credential-free Axios transport when one is not injected', () => {
     const transport = createTransport();
     const create = jest.spyOn(axios, 'create').mockReturnValue(transport as unknown as AxiosInstance);

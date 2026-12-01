@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kfive-config
+  namespace: kfive
+data:
+  AI_EMBEDDING_MODEL: all-minilm:22m
+  RAG_BACKGROUND_INDEXING_ENABLED: "true"
+  RAG_VECTOR_CLEANUP_ENABLED: "false"

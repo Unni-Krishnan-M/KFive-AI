@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-11-30T16:27:19.989Z",
+  "origin": "https://kfive.local:8088",
+  "certificateFingerprint": "1D:DA:E9:1C:1A:E8:55:06:30:7D:68:BC:CF:67:B7:34:06:ED:69:12:F1:49:62:01:F2:63:A0:D2:FC:9C:7A:51",
+  "checks": [
+    "Real browser login with disposable credentials",
+    "Knowledge 50+1 pagination/back navigation and Knowledge/Benchmark viewport bounds at 1440px",
+    "Knowledge 50+1 pagination/back navigation and Knowledge/Benchmark viewport bounds at 768px",
+    "Knowledge 50+1 pagination/back navigation and Knowledge/Benchmark viewport bounds at 375px",
+    "Authenticated reload and no page runtime errors",
+    "Exact fixture account and 51 metadata-only sources removed; absence verified"
+  ],
+  "visualBaseline": "INCONCLUSIVE: no committed baseline for this deployment",
+  "accessibility": "Not audited; no accessibility conformance claim",
+  "frontendImage": [
+    "docker.io/library/import-2026-11-30@sha256:5130490ee76fd205ed832e0c73c6651e56cbcd8ca3000be6242f81a16f8a509c"
+  ]
+}

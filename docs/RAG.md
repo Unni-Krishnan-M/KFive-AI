@@ -134,3 +134,44 @@ Legacy sources are preserved and reserve capacity without rewriting their data. 
 [Live quota evidence](../output/verification/rag-quota-live.json) proves eight-process contention, 196 preserved legacy records plus exactly four admitted sources, rejection beyond 200, an independent owner's separate allowance, deletion/readmission, a writer killed after insertion, duplicate-document behavior, fail-closed missing index, and Mongo restart persistence. Fixture accounts/container/network were removed and existing volume identities preserved. Current backend build/lint and 80 focused RAG/Knowledge tests pass.
 
 The quota bounds source metadata/input count, not Chroma storage left by abandoned attempts. Automatic stale-vector garbage collection and late writes after deletion remain unfinished. Background recovery remains opt-in; remote/Kubernetes and distributed project coordination remain unverified.
+
+## Durable indexing retry and publication safety — 2026-11-22
+
+The background worker retries adapter-classified transient failures at most three total attempts, with Mongo-server-time 5-second and 10-second backoff. Queued status prevents late heartbeats from erasing backoff; stale tokens cannot requeue another worker's attempt. Terminal validation, authorization, cancellation, and unknown errors do not receive automatic retries. The private input snapshot is retained on failure and removed when ready publication succeeds.
+
+Real end-to-end acceptance exposed a Chroma adapter classification gap: HTTP 503 was previously terminal. The adapter now marks 408, 429, 500, 502, 503, and 504 retryable; 400/401/403/404/409/422/501/505 remain terminal. The isolated production API with real host Ollama/Chroma passes a proxy-injected 503, API restart during persisted backoff, and successful second-attempt publication. Three injected 503 responses pass real 5s/10s backoff and terminal exhaustion without a fourth dispatch. Existing crash/generation, browser upload/quota, ownership, datastore restart, exact cleanup, and volume-preservation checks also pass. [Evidence](../output/verification/rag-recovery-live.json).
+
+Publication error cleanup is now fenced: the repository returns whether its failure/requeue transition matched an active owner, and vector deletion occurs only after that confirmed transition. This prevents a lost Mongo ready acknowledgement from deleting already-published vectors. Unit regression covers uncertain publication and unavailable failure acknowledgement. An isolated real-Mongo test commits ready, simulates the lost reply, and verifies that ready metadata, generation, and synthetic vectors remain intact. [Evidence](../output/verification/rag-quota-live.json).
+
+Backend build/lint and all 85 suites / 632 tests pass. The 200-source quota is also verified at the real production API/browser boundary. This is local native acceptance, not remote/Kubernetes or distributed project coordination. Automatic stale-vector cleanup, late writes after deletion, and legacy synchronous-orphan reconciliation remain unfinished; full platform completion is still pending.
+
+## Automatic RAG vector cleanup — 2026-11-22
+
+Cleanup ownership follow-up: collection registration now also constrains each candidate vector to its registered owner, including orphan vectors with no remaining source. Eleven focused cleanup tests, backend build/lint, and the final real-Ollama/Chroma/Chrome recovery run pass; a foreign-owner orphan survives repeated cleanup scans and its exact test fixture is removed afterward.
+
+Opt-in `RAG_VECTOR_CLEANUP_ENABLED=true` now runs bounded metadata-only scans and deletes obsolete generation vectors and late writes after source deletion. Published generations, active leased writes, and legacy unleased indexing sources are preserved. MongoDB registration binds deletion authority to the Chroma endpoint/tenant/database and collection identity; unknown or unregistered data is preserved. Source-backed enrollment is read-only by default and idempotent with `--apply`.
+
+The final isolated production native-API/Ollama/Chroma/Chrome run passed enrollment, removal of 100 obsolete vectors, active-write preservation across scan intervals, late-write cleanup, namespace mismatch protection, crash/retry/quota/browser acceptance, and datastore restart. Exact fixtures were removed and pre-existing volume identities preserved. Backend build/lint and 86 suites / 646 tests pass; production Compose and Kubernetes manifest contracts pass. [Live evidence](../output/verification/rag-recovery-live.json) · [Rollout and recovery](RAG_VECTOR_CLEANUP.md).
+
+Templates default to disabled. Cleanup is eventual, with no fixed latency or sustained-load guarantee. Historical orphan-only collections without registration and legacy unleased indexing records still need reconciliation. Remote/Kubernetes worker execution, distributed project coordination, DOCX/repository ingestion, reranking, and the remaining platform phases are unfinished.
+
+## Legacy RAG indexing reconciliation — 2026-11-22
+
+Added a forward-only maintenance migration for old synchronous sources left indexing without a lease. Read-only inspection emits an owner-scoped manifest of at most 100 IDs/hashes/timestamps. Application requires an explicit stopped-writer attestation and matches each record's identity, owner, hash, timestamp, and unleased/unpublished state before marking it failed. Whole-manifest validation precedes writes. Active, published, changed, and other-owner records are preserved; source content/metadata is retained, and the migration never deletes sources or vectors.
+
+Isolated real-Mongo acceptance passed paging, read-only inspection, malformed-manifest rejection, conditional state changes, idempotence, and content preservation, alongside quota contention/restart and retry/publication regressions. [Evidence](../output/verification/rag-quota-live.json) · [Operator procedure](RAG_VECTOR_CLEANUP.md#legacy-synchronous-indexing-reconciliation).
+
+This provides a tested recovery tool, not automatic abandonment detection or completed maintenance of existing data. All legacy writers must remain stopped during application; the attestation cannot enforce that externally. Historical orphan-only collections without trustworthy registrations still require operator reconciliation. Distributed project coordination and the broader platform roadmap remain unfinished.
+
+
+### Deployed local-kind browser acceptance
+
+The December 1 HTTPS acceptance passes real Chrome upload, automatic indexing refresh, answer/citation rendering, backend-restart persistence, authenticated reload and UI deletion. Empty text is rejected without persistence; second-owner isolation and exact fixture cleanup are checked. A mobile content-scroller overflow was reproduced and corrected, with layout checks at 1440/768/375. No accessibility or complete visual-regression claim is made.
+
+```bash
+KFIVE_KIND_TLS_CERT_FILE=/absolute/path/tls.crt \
+KFIVE_PLAYWRIGHT_MODULE=/absolute/path/to/playwright \
+npm run kind:verify:rag-browser
+```
+
+This opt-in command uses the installed Chrome with a browser-only local hostname mapping and normal certificate validation. It creates exact disposable accounts and source data, calls local models, restarts the backend, and deletes only its guarded fixtures. Evidence is saved to `output/verification/kind-rag-browser-live.json`, with three top/answer viewport screenshots. Inspect recorded IDs and current process state before recovering an interrupted test.

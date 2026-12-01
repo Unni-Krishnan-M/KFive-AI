@@ -134,7 +134,9 @@ function repository(initial: RagSourceRecord[] = []): RagSourceRepository & { re
     }),
     markFailed: jest.fn().mockImplementation(async (_owner, requestedSource, errorCode, vectorLocation) => {
       const record = records.find((candidate) => String(candidate._id) === requestedSource);
-      if (record) Object.assign(record, { status: 'failed', errorCode, ...(vectorLocation || {}) });
+      if (!record || record.status !== 'indexing') return false;
+      Object.assign(record, { status: 'failed', errorCode, ...(vectorLocation || {}) });
+      return true;
     }),
     deleteByOwnerAndId: jest.fn().mockImplementation(async (requestedOwner, requestedSource) => {
       const index = records.findIndex((record) => String(record.ownerId) === requestedOwner && String(record._id) === requestedSource);
@@ -582,6 +584,31 @@ describe('RagService', () => {
       && record.metadata.sourceId === sourceId
       && record.metadata.scopeKey === `project:${projectId}`)).toBe(true);
     expect(repo.create).toHaveBeenCalledWith(expect.not.objectContaining({ content: expect.anything() }));
+  });
+
+  it('preserves published vectors when the Mongo ready acknowledgement is lost', async () => {
+    const repo = repository();
+    const vectors = vectorStore();
+    (repo.markReady as jest.Mock).mockImplementation(async () => {
+      repo.records[0].status = 'ready';
+      throw new Error('lost publication acknowledgement');
+    });
+    await expect(service(repo, provider(), vectors).ingest(ownerId, {
+      name: 'Notes', mediaType: 'text/plain', content: 'Published fact',
+    })).rejects.toBeDefined();
+    expect(repo.records[0].status).toBe('ready');
+    expect(vectors.deleteWhere).not.toHaveBeenCalled();
+  });
+
+  it('preserves vectors if the failure transition cannot be confirmed', async () => {
+    const repo = repository();
+    const vectors = vectorStore();
+    (repo.markReady as jest.Mock).mockRejectedValue(new Error('uncertain publication'));
+    (repo.markFailed as jest.Mock).mockRejectedValue(new Error('database unavailable'));
+    await expect(service(repo, provider(), vectors).ingest(ownerId, {
+      name: 'Notes', mediaType: 'text/plain', content: 'Potentially published fact',
+    })).rejects.toBeDefined();
+    expect(vectors.deleteWhere).not.toHaveBeenCalled();
   });
 
   it('cleans partial vectors and persists only a fixed failure code when Chroma fails', async () => {

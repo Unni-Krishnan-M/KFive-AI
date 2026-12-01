@@ -4,6 +4,9 @@
   "description": "Production-Level Offline Full Stack AI Assistant",
   "private": true,
   "overrides": {
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "9.0.9"
+    },
     "refractor": {
       "prismjs": "1.30.0"
     }
@@ -48,6 +51,8 @@
     "kind:verify:network-policies": "node scripts/verify-network-policies-live.cjs --allow-live-test",
     "kind:verify:datadog": "node scripts/verify-datadog-live.cjs --allow-live-test",
     "kind:verify:gitops": "node scripts/verify-argocd-live.cjs --allow-live-test",
+    "kind:verify:rag": "node scripts/verify-kind-rag-live.cjs --allow-live-test",
+    "kind:verify:rag-browser": "node scripts/verify-kind-rag-live.cjs --allow-live-test --browser",
     "verify:repository-importer-process": "node scripts/verify-repository-importer-process-live.cjs",
     "verify:repository-importer-api": "node scripts/verify-repository-importer-api-live.cjs --allow-live-test",
     "verify:repository-importer-container": "node scripts/verify-repository-importer-container-live.cjs --allow-live-test",
@@ -58,11 +63,11 @@
     "test:tooling-security": "node --test scripts/tooling-security.test.cjs",
     "test:ollama-bridge": "node --test services/ollama-bridge/server.test.cjs",
     "test:document-processor": "node --test services/document-processor/processor.test.cjs services/document-processor/server.test.cjs",
-    "test:kubernetes": "node scripts/kind-ollama-socket.test.cjs && node scripts/kubernetes-manifests.test.cjs && node scripts/repository-importer-kubernetes.test.cjs && node --test services/subsystem-prober/server.test.cjs && node scripts/observability-manifests.test.cjs && node scripts/datadog-manifests.test.cjs",
+    "test:kubernetes": "node --test scripts/kind-tls.test.cjs && node scripts/kind-ollama-socket.test.cjs && node scripts/kubernetes-manifests.test.cjs && node scripts/recover-kind-ollama-socket.test.cjs && node scripts/kind-repository-socket.test.cjs && node scripts/repository-importer-kubernetes.test.cjs && node --test services/subsystem-prober/server.test.cjs && node scripts/observability-manifests.test.cjs && node scripts/datadog-manifests.test.cjs",
     "test:observability": "node --test services/subsystem-prober/server.test.cjs && node scripts/observability-manifests.test.cjs && node scripts/datadog-manifests.test.cjs",
     "test:gitops": "node --test scripts/gitops-manifests.test.cjs",
     "test:repository-importer-container": "node --test scripts/repository-importer-compose.test.cjs",
-    "test:repository-importer-kubernetes": "node scripts/repository-importer-kubernetes.test.cjs",
+    "test:repository-importer-kubernetes": "node scripts/recover-kind-ollama-socket.test.cjs && node scripts/kind-repository-socket.test.cjs && node scripts/repository-importer-kubernetes.test.cjs",
     "test:repository-importer-resources": "node --test scripts/repository-importer-resource.test.cjs",
     "test:production": "node --test scripts/production-compose.test.cjs scripts/production-backup.test.cjs scripts/production-auth.test.cjs scripts/production-performance.test.cjs scripts/production-hybrid.test.cjs scripts/production-tls.test.cjs",
     "test:frontend": "cd frontend && npm run test",
@@ -83,12 +88,15 @@
     "clean": "rm -rf node_modules frontend/node_modules backend/node_modules frontend/dist backend/dist",
     "reset": "npm run clean && npm run install:all",
     "verify:rag-recovery": "node scripts/verify-rag-recovery-live.cjs --allow-live-test",
-    "verify:rag-quota": "node scripts/verify-rag-quota-live.cjs --allow-live-test"
+    "verify:rag-quota": "node scripts/verify-rag-quota-live.cjs --allow-live-test",
+    "verify:benchmark-lease": "node scripts/verify-benchmark-host-live.cjs --allow-live-test --lease-recovery",
+    "verify:benchmark-worker-recovery": "node scripts/verify-benchmark-host-live.cjs --allow-live-test --worker-recovery",
+    "verify:benchmark-retention": "node scripts/verify-benchmark-host-live.cjs --allow-live-test --retention-quota"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   }
 }

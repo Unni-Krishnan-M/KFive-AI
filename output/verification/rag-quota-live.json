@@ -4,6 +4,8 @@
   "checks": [
     "Read-only inspection and idempotent additive index migration preserve 196 legacy records across scopes/statuses",
     "Real Mongo retry policy: server-time 5s/10s backoff, owner and stale-token fences, late heartbeat rejection, three-attempt cap, immediate terminal failure",
+    "Actual Mongo ready commit followed by simulated lost acknowledgement retains ready generation and vectors; fenced failure reports false and cannot authorize cleanup",
+    "Legacy reconciliation: read-only 100-record owner-scoped pages, content-free manifests, stopped-writer requirement, whole-manifest validation, exact identity/version/state fencing, idempotence, and preservation of source data/active/published/other-owner records pass against real MongoDB",
     "Eight independent Node processes contend for four remaining slots: exactly four admits, 28 quota rejections, all legacy data unchanged",
     "Deletion releases capacity; writer SIGKILL after insertion leaves one counted durable source; deleting legacy data opens exactly one additional slot",
     "Independent owner fills 200 unique slots under eight-process contention and rejects source 201",
@@ -13,5 +15,5 @@
     "Exact four fixture owners cleaned; no application database was accessed",
     "Exact temporary container/network removed; pre-existing volume identities unchanged"
   ],
-  "scratch": "/tmp/kfive-rag-quota-6188296f7fe13d6cN8WVqm"
+  "scratch": "/tmp/kfive-rag-quota-5b0cb78ea3e5b82deBfUPA"
 }

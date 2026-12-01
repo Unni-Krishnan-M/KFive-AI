@@ -83,6 +83,8 @@ if (process.argv.includes('--child')) {
     const { mongooseRagSourceRepository: repository } = require('../backend/dist/services/ragService');
     await RagSourceModel.init();
     report.checks.push(await require('./rag-retry-acceptance.cjs').verify());
+    report.checks.push(await require('./rag-publication-acceptance.cjs').verify());
+    report.checks.push(await require('./rag-legacy-acceptance.cjs').verify());
     const contenders = await Promise.all(Array.from({ length: 8 }, () => child(String(ownerId), 4)));
     const results = contenders.flatMap(row => row.results);
     assert.equal(results.filter(row => row.id).length, 4); assert.equal(results.filter(row => row.rejected).length, 28);

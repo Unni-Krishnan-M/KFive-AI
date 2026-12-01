@@ -8,7 +8,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, fork, spawn } = require('node:child_process');
 const knowledgeMode = process.argv.includes('--knowledge-pagination');
-const contractMode = process.argv.includes('--provider-contract') || knowledgeMode;
+const leaseMode = process.argv.includes('--lease-recovery');
+const workerRecoveryMode = process.argv.includes('--worker-recovery');
+const retentionMode = process.argv.includes('--retention-quota');
+const contractMode = process.argv.includes('--provider-contract') || knowledgeMode || leaseMode || workerRecoveryMode || retentionMode;
 
 if (!process.argv.includes('--allow-live-test')) {
   console.error('Requires --allow-live-test: starts isolated datastores; default runs installed phi3:latest, --provider-contract uses a loopback fault fixture.');
@@ -82,6 +85,16 @@ async function startWorker(token) {
     cwd: scratch, env: { ...env, KFIVE_PROCESS: 'benchmark-worker' }, stdio: ['ignore', fd, fd],
   })); fs.closeSync(fd);
   await until(async () => (await request('/benchmarks/status', token)).data.execution.workerAvailable, 'worker heartbeat');
+  return worker;
+}
+async function startCheckpointWorker(token) {
+  const fd = childLog('checkpoint-worker');
+  const child = track(fork(path.join(__dirname, 'benchmark-checkpoint-worker.cjs'), [], {
+    cwd: scratch, env: { ...env, KFIVE_PROCESS: 'benchmark-worker' }, stdio: ['ignore', fd, fd, 'ipc'],
+  })); fs.closeSync(fd);
+  child.on('message', message => { if (message.checkpoint) child.checkpoint = message; });
+  await until(async () => (await request('/benchmarks/status', token)).data.execution.workerAvailable, 'checkpoint worker heartbeat');
+  return child;
 }
 async function request(route, token, method = 'GET', body, expected = 200) {
   const response = await fetch(`${base}${route}`, { method, signal: AbortSignal.timeout(15_000),
@@ -179,6 +192,27 @@ async function main() {
   }
   await startApi();
   const owner = await register('owner'); const stranger = await register('stranger');
+  if (retentionMode) {
+    report.topology = 'eight independent production repository writers, isolated real MongoDB/Redis and authenticated API; no inference';
+    delete report.model; delete report.modelDigest;
+    await require('./benchmark-retention-acceptance.cjs').verify({ env, report, stream, request, owner, ownerEmail: accounts.get(owner).email,
+      restart: async () => { await stop(api); docker('restart', containers[0]); await startApi(); } });
+    assert.equal(providerFixture.calls.length, 0);
+    return;
+  }
+  if (workerRecoveryMode) {
+    report.topology = 'native production API/BullMQ workers, isolated real Redis/MongoDB, loopback HTTP provider fixture, post-checkpoint test-only pause';
+    delete report.model; delete report.modelDigest;
+    await require('./benchmark-worker-recovery-acceptance.cjs').verify({ env, report, until, fixture: providerFixture,
+      owner, request, stream, get, startWorker, startCheckpointWorker, stop, success });
+    return;
+  }
+  if (leaseMode) {
+    report.topology = 'production lease/executor, isolated real Redis/MongoDB, synthetic provider and post-checkpoint pause; no GPU/external-provider claim';
+    delete report.model; delete report.modelDigest;
+    await require('./benchmark-lease-acceptance.cjs').verify({ env, report, until, fixture: providerFixture });
+    return;
+  }
   if (knowledgeMode) {
     report.topology = 'native API, isolated Docker MongoDB/Redis; no worker or inference';
     delete report.model; delete report.modelDigest;

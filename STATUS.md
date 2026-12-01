@@ -1,5 +1,178 @@
 # KFive AI Status
 
+## Vite/Vitest toolchain security migration — 2026-12-01
+
+Upgraded frontend tooling to Vite 8.4.0, Vitest/coverage-v8 5.1.2, React plugin 6.3.0 and PWA plugin 2.0.0. Removed the obsolete Vite 5 peer resolution through dependency deduplication. Declared the supported Node range (22.12+ on 22.x, 24.x, or 26+) in root/frontend manifests and README. Made Node types explicit for the existing source tests and migrated the rejected object-form chunk configuration to a Rolldown chunk function.
+
+Final full npm audit reports 18 advisories: 16 moderate, 2 low, zero high and zero critical. This supersedes the earlier full-graph security snapshot, not its production-only snapshot. Remaining advisories still require review; this is not a clean audit or a deployed-image scan.
+
+Verification after deduplication: frontend 23 files / 164 tests, backend 86 suites / 681 tests, code-runner 30 tests, tooling regression command, all workspace lint and all three builds pass. PDF coverage on the upgraded runner also passes its existing 80% thresholds (88.26% lines, 86.81% statements, 83.43% branches, 100% functions). Production build generates 43 PWA precache entries. Backend fixtures required approved local socket access after sandbox EPERM failures; the authorized rerun passed. The build retains a nonfatal warning about future native-config support for __dirname.
+
+No new image rollout or browser acceptance has been performed for this toolchain. Next: verify the generated application in Chrome, rebuild/roll out patched images with preserved resource identities, and continue the remaining platform roadmap. The goal remains active.
+
+References: [Vite migration](https://vite.dev/guide/migration), [Vitest migration](https://vitest.dev/guide/migration/).
+
+[Evidence](output/verification/toolchain-security-20261201.md)
+
+## Compatible dependency security fixes — 2026-12-01
+
+Updated compatible dependency resolutions, including shell-quote 1.12.0, cross-spawn 7.1.2, Engine.IO 6.6.13 and Handlebars 4.7.10. A narrowly scoped TypeScript ESLint parser override resolves minimatch 9.0.9. The shell-quote regression demonstrates the previous comment/newline serialization defect without executing unsafe shell input and passes with the update.
+
+Verification: backend 86 suites / 681 tests, frontend 23 files / 164 tests, code-runner 30 tests, tooling security 4 tests, all workspace lint and all three builds pass. Tooling/TLS/Kubernetes combined checks passed 15 tests; npm dependency resolution and whitespace checks pass.
+
+Final npm audit: full graph 25 advisories (2 critical, 1 high, 20 moderate, 2 low); production-only graph 6 moderate, zero high/critical. Remaining high/critical entries are tinypool, Vitest and Vite. Initial full graph was 32 (4 critical, 11 high, 15 moderate, 2 low); advisory metadata changed during the work, so this is a snapshot comparison, not a fixed-dataset reduction measurement. Both audits intentionally exit nonzero while advisories remain.
+
+These are local dependency graph results, not deployed-image scans. Existing running images have not been rebuilt or rolled out with these dependency updates. The Vite/Vitest upgrade, remaining moderate advisories and patched-image rollout remain open; the master-platform goal remains active.
+
+[Dependency security evidence](output/verification/dependency-security-20261201.md)
+
+## Browser RAG journey and mobile overflow fix — 2026-12-01
+
+Real Chrome now passes the deployed HTTPS RAG journey: login with disposable credentials, empty-file rejection without persistence, TXT upload, automatic queued-to-ready refresh, question submission, visible Phi3 answer and source citation, authenticated reload after backend restart, and confirmed UI deletion. The same run checks second-owner isolation, exact published-source preservation, and retrieval after restart. All exact fixture accounts, source records, vectors, empty owned collection and registration were removed; PVC/Secret identities were unchanged.
+
+The stricter browser check reproduced a real 375px overflow inside the application's content scroller that the earlier document-width check missed. Knowledge now uses a bounded single-column grid below the desktop breakpoint, allows its panels to shrink, wraps long content, and preserves single-line status/pagination controls. The verifier waits for sidebar transitions and checks both document and internal scroll widths at 1440/768/375. Reviewed mobile screenshots show the answer/citation and controls within the viewport. Build and lint pass.
+
+Deployed `kfive-ai-frontend:rag-responsive-20261201-v2`; imported index `sha256:ec82df0b6e3b10389277a7b1c0a3c8b3c13c2b01f324223a2711c359af711fdd` was verified to contain the built amd64 manifest `sha256:1a5f0489d151020363c8da3687342c16162de7d8e83b9dce1c8d954e861318e0`. Rollout was guarded by the previous image, with rollback on failed readiness/identity checks. The interrupted November 30 build had no live process or image and was rebuilt, not assumed complete.
+
+Functional acceptance passes; visual-baseline comparison remains INCONCLUSIVE and accessibility/Core Web Vitals were not audited. The build-time npm graph reported 28 advisories (3 critical, 11 high, 12 moderate, 2 low); this is not a runtime image scan or a clean security claim. Unattended host-bridge reboot recovery, in-flight crash acceptance on this deployment, other workers, distributed coordination and the remaining master-platform requirements are still open.
+
+[Browser evidence](output/verification/kind-rag-browser-live.json) · [Reproduced overflow](output/verification/kind-rag-browser-overflow.json) · [Rollout](output/verification/kind-rag-responsive-rollout.json) · [Mobile answer](output/verification/kind-rag-answer-375.png).
+
+## Deployed durable RAG indexing and retrieval — 2026-11-30
+
+Enabled the existing production RAG worker in local kind with the installed `all-minilm:22m` embedding model. Preflight found zero stored/queued sources and the correct atomic quota index. The resource-version-guarded configuration rollout preserved PVC and Secret identities; vector cleanup remains disabled. Added an opt-in `k8s/local-rag` overlay and `kind:up -- --with-rag` path, which includes trusted local TLS. Setup verifies the model is installed and refuses accidental worker disablement. Five TLS/RAG profile tests pass; shell syntax and whitespace checks pass.
+
+Real HTTPS acceptance now passes queued-to-ready indexing, real local embeddings, a Phi3 answer with the owned source reference, second-user list/delete/query isolation, exact published-source preservation through backend restart, and retrieval after restart. Both fixture users, the source, its vectors, empty owned collection and registration were removed; PVC/Secret identities were unchanged. This verifies the deployed API/worker path, not browser upload controls or crash-during-indexing recovery on this deployment.
+
+The first attempt found the host Ollama bridge stopped after its temporary directory was recreated. Existing guarded recovery verified the empty directory, exact node bind inode and all consumers, restored ownership in place, and started the bridge without recreating the cluster. The test cleanup's module path was corrected; both initial empty fixture accounts were removed and absence verified before the passing rerun. Unattended host-reboot recovery of the bridge remains open. Model selection and RAG configuration now persist in the opt-in profile, but the full setup/image-loading command was not rerun.
+
+[Live RAG evidence](output/verification/kind-rag-live.json) · [Configuration rollout](output/verification/kind-rag-rollout.json). Cleanup enrollment, historical orphan reconciliation, distributed project coordination, document/repository adapters, Benchmark workers, Notebook isolation and other master-platform requirements remain open.
+
+## Trusted local HTTPS and browser acceptance — 2026-11-30
+
+The earlier HTTP login blocker is resolved on `https://kfive.local:8088`. Live TLS verification succeeds with the local certificate, public origin and CORS agree, and all seven core pods are Ready. Real Chrome, without certificate-error bypass or insecure-origin overrides, passes login, Knowledge 50+1 cursor pagination and back navigation, Knowledge/Benchmark viewport bounds at 1440/768/375, authenticated reload, and zero page runtime errors. The exact fixture account and 51 metadata-only sources were deleted and absence verified.
+
+Added a declarative `k8s/local-tls` overlay and `kind:up -- --with-local-tls` support for subsequent core deployments with an existing validated TLS Secret. Normal setup now refuses an HTTP downgrade before mutations, pins kubectl to kind-kfive, and refuses unsupported TLS/observability/GitOps combinations. Four TLS tests and six existing Kubernetes contracts pass. Read-only live comparison proves the overlay's routes, origin and certificate mount match the current deployment; the complete setup command was not rerun against application images.
+
+The certificate is locally trusted, not public-domain/remote TLS acceptance. Automatic renewal, certificate rotation and additional ingress routes remain open. RAG ingestion is unavailable in this deployment; these browser checks prove metadata history navigation, not indexing. Benchmark worker execution, Notebook isolation, remote-provider/cluster gates, visual-baseline comparison and accessibility acceptance remain incomplete. The full goal stays active.
+
+[Browser evidence](output/verification/kind-frontend-live.json) · [Overlay comparison](output/verification/kind-tls-overlay-live.json).
+
+## Frontend rollout and secure-origin browser gate — 2026-11-30
+
+Built and deployed `kfive-ai-frontend:acceptance-20261130`. The imported index `sha256:5130490ee76fd205ed832e0c73c6651e56cbcd8ca3000be6242f81a16f8a509c` contains exactly the built amd64 manifest `sha256:50d880a7b4b8b39b37fa1e0ce8e7c18bedd91d43394a35fed031464a47f73002`; frontend rollout is Ready. Build/lint and all 23 frontend files / 164 tests pass. Production dependency audit has zero high/critical and four moderate findings (the full build-time dependency graph has additional advisories).
+
+New real-Chrome acceptance uses the actual ingress, real login, and an exact disposable account with 51 metadata-only sources to exercise cursor navigation at 1440/768/375. It fails before navigation: `http://kfive.local:8088` is an insecure context, with `crypto.randomUUID` and Web Locks unavailable. Login displays “Secure browser session identity is unavailable.” Redacted screenshot inspection confirms the error. Both runs removed the exact account and 51 records and verified absence; no vectors were created. No auth guard or browser security setting was weakened.
+
+Verdict for authenticated browser use on this origin: DO NOT SHIP. Pagination/responsive interaction checks have not run past login, visual baseline is inconclusive, and accessibility was not audited. Next: provide a trusted HTTPS path for the local kind application with matching public origin/CORS, then rerun `scripts/verify-kind-frontend-live.cjs`. Frontend deployment is not browser acceptance. RAG/Benchmark worker, Notebook isolation, remote-provider/cluster and other master-platform gates remain open.
+
+[Browser evidence](output/verification/kind-frontend-live.json) · [Redacted screenshot](output/verification/kind-frontend-failure.png).
+
+## Current-source backend rollout — verified November 25, checkpointed November 30
+
+The November 25 backend/importer build was deployed after draining the old API writer and applying both additive quota indexes. RAG source and Benchmark run counts were zero before and after migration. Both workloads reached Ready on the verified imported image index `sha256:cb3ae3d755178e4d63e80fff56d2389734eb51b0ffdd5e857109100df9585776`, containing the built amd64 manifest `sha256:0cdfe1080aeedb478c55e3f1b202752a8fbea2df093ae1f272c4b902cf82469e`. PVC and Secret identities were preserved. The initial manifest-versus-index assertion triggered rollback; the corrected check verifies the exact index-to-manifest mapping before rollout.
+
+Live current-image importer acceptance passed concurrency, hostile rejection, owner/network isolation, outage/recovery, and backend restart persistence with exact fixture cleanup. Core acceptance also completed with exit code 0: authenticated real Phi3 streaming, bridge restart, MongoDB/backend restart, and exact saved-conversation preservation. Core fixture `6b06d58e4307ba24c7f10132` was deleted with absence checked. Backend production audit reported zero high/critical and two moderate findings. These are November 25 results; November 30 resumption separately confirms all seven core pods Ready.
+
+Frontend remains on the previous image and is being rebuilt. Opt-in background RAG/cleanup, Benchmark worker deployment, browser acceptance of the updated application, Notebook host isolation, and remote infrastructure/provider gates remain open. The full platform goal is not complete.
+
+[Rollout evidence](output/verification/kind-current-source-rollout-20261125.json) · [Importer evidence](output/verification/kind-current-source-importer-20261125.json).
+
+## Recovered kind application acceptance — 2026-11-25
+
+The recovered local kind deployment passes the existing production importer verifier: two concurrent near-limit uploads, three hostile archive rejections, owner isolation, nine datastore network denials with four positive controls, importer outage/recovery, and stored-report persistence after backend restart. Seven exact fixture accounts/reports were removed; PVC/Secret and Compose-volume identities were unchanged.
+
+The strengthened core verifier now selects `kind-kfive` explicitly, bounds kubectl calls, compares the entire saved conversation after MongoDB/backend restart, and guards cleanup by both user ID and generated email. Live frontend/readiness/Socket.IO handshake, authenticated model discovery, real Phi3 streaming, bridge restart, login persistence, and exact conversation preservation all pass. The exact test account and conversation were removed and absence verified.
+
+These checks used backend/importer image `sha256:62f394205b20d97580ad77971506e705e84b5e20316fcc485a0283c2c0412dce`, imported November 20. They establish recovery of that deployment, not acceptance of newer RAG/Benchmark/importer source changes, a host reboot, a full browser workflow, or remote/multi-node behavior. Current-source image deployment with required quota-index rollout remains the next local deployment gate. Notebook AppArmor and external infrastructure/provider requirements remain open.
+
+[Core evidence](output/verification/kind-core-recovery-20261125.md) · [Importer evidence](output/verification/kind-importer-recovery-20261125.json).
+
+## Kind socket recovery and current-boot verification — 2026-11-25
+
+The guarded recovery tool restored the missing ownership marker in the existing empty root-owned Ollama socket directory after checking the exact kind node, read-only bind mount, stopped bridge, and absence of unexpected consumers. The directory inode stayed `58:153`; the cluster was not recreated. Starting the existing bridge restored its health endpoint and backend Unix-socket access to all five installed host Ollama models.
+
+Current runtime evidence supersedes the earlier unavailable-deployment observation: all seven core pods are Ready and ingress `/api/v1/health` returns healthy. The importer boot unit is enabled and active; its installed script matches the repository SHA-256. Current-boot journal evidence shows socket provisioning completed at 07:46:35 UTC, before kubelet became active at 07:46:36, following node startup at 07:46:29. The tmpfs retains noexec/nosuid/nodev, 1 MiB, directory 10001:10002:770, and socket 10001:10002:660. All five PVC UIDs match the earlier recorded identities.
+
+All 14 socket recovery/lifecycle/manifest tests pass outside the sandbox. This turn repaired the bridge and inspected the already completed node boot; it did not initiate another node restart or verify application-data contents. It does not establish current-source deployment, authenticated inference/import acceptance, host-reboot persistence of the Ollama bridge, Notebook AppArmor recovery, or remote/multi-node acceptance. Those and the remaining platform requirements stay open.
+
+[Live evidence](output/verification/kind-socket-recovery-20261125.md).
+
+## Importer socket boot provisioning — 2026-11-25
+
+The kind setup now installs a guarded, root-owned systemd oneshot that provisions and validates the importer tmpfs before kubelet on each boot. The original 1 MiB noexec/nosuid/nodev mount, ownership, socket-only contents, and symlink checks remain. Installation is repeatable, refuses foreign or modified files and writable parent directories, and changes no application volumes. Seven focused lifecycle/manifest tests pass; shell syntax and systemd unit verification pass. Lifecycle tests simulate privileged operations and are not live restart acceptance.
+
+Live preflight found Docker exec now succeeds in the kind node, but the existing ownership marker `/tmp/kfive-kind-ollama/.kfive-owned` is absent on both host and node bind mount. The ownership guard therefore prevents installation; no cluster restart, security relaxation, marker recreation, or application-data mutation was attempted. Five existing PVC identities were recorded. Live installation/restart acceptance and deliberate recovery of the missing bridge ownership state remain open. Compose AppArmor health-probe failure is not claimed resolved. [Evidence](output/verification/importer-socket-boot-20261125.md).
+
+## Combined backend gate and deployment readiness — 2026-11-25
+
+The current working tree passes the complete backend suite: **86 suites / 681 tests**. The retained RAG, importer, and Benchmark changes therefore pass together at source level. [Evidence](output/verification/backend-and-deployment-readiness-20261125.md).
+
+Read-only deployment inspection found the Compose services stopped except for an unhealthy importer whose exec health probe fails at the host AppArmor profile transition. The local kind datastores, frontend, and Traefik are Ready, but backend/importer are 0/1 because their guarded `/run/kfive-repository-importer` tmpfs is missing after node restart. The setup script provisions it only once. Guarded boot-time provisioning and restart acceptance are now a concrete infrastructure prerequisite; AppArmor-host repair remains a separate requirement. No deployment, datastore, or security configuration was changed during this inspection. The full platform goal remains active.
+
+## Atomic Benchmark retention quota — 2026-11-25
+
+Benchmark admission now stores a private immutable integer retention slot on the run document. A unique partial owner/slot index bounds updated writers to 100 retained runs across all statuses and project/workspace scopes. Run insertion and reservation are one operation; run deletion releases the slot. Legacy and malformed-slot records reserve capacity without being rewritten. Existing owners above the limit retain their data and cannot add more. A missing/incompatible enforcing index fails closed. Only slot collisions retry; active-owner conflicts retain the existing 429 response, while quota rejection is 409.
+
+Backend build/lint and all seven Benchmark suites / 47 tests pass. Eight independent production-repository writers competing for four remaining slots admitted exactly four runs and rejected 28, preserving 96 existing records. A separate owner admitted exactly 100 under contention. Crash-after-insert, deletion/readmission, pre-existing over-limit preservation, private projections, additive migration idempotence, and missing-index rejection pass. The authenticated production API admits run 100, rejects run 101, and preserves the one-active-run limit without consuming a slot. MongoDB/API restart preserves exact retained records and the enforcing index. [Evidence](output/verification/benchmark-retention-live.json).
+
+Rollout requires draining every old slotless writer and verifying the additive index before reopening benchmark admission. Existing application data has not been migrated by these isolated checks. Production-scale index-build duration, distributed project coordination, cross-host failure matrices, container GPU, and external-provider acceptance remain open. Reproduce the bounded acceptance with `npm run verify:benchmark-retention` after building the backend.
+
+## Benchmark recovery across worker processes — 2026-11-23
+
+Separate production BullMQ worker processes now pass two local failure scenarios through the real API reconciler, Redis, MongoDB, and Ollama HTTP adapter against a loopback provider fixture. Lease, queue-lock, reconciliation, and run-timeout settings were unchanged.
+
+A test-only launcher pauses the first worker immediately after an actual checkpoint commit; SIGKILL then terminates it. A separate unmodified worker resumes through queue/reconciler recovery, preserving the first result and completing exactly six total HTTP calls with one start event. Recovery took 119,035 ms. In the second scenario, SIGSTOP suspends a worker during an open HTTP call. Another process acquires a newer fence and interrupts that uncertain run without replay. After SIGCONT, the stale process closes its stream and cannot change the replacement's terminal record. Recovery and stale-worker cleanup took 117,489 ms.
+
+The two exact fixture runs were deleted through the authenticated owner API; worker processes and temporary containers/network were removed, and pre-existing volume identities were unchanged. Script syntax and whitespace checks pass. [Live evidence](output/verification/benchmark-worker-recovery-live.json). Reproduce with `npm run verify:benchmark-worker-recovery` after building the backend. The checkpoint pause exists only in the test launcher; no production pause flag was added.
+
+This establishes same-host worker-process crash/suspension recovery with real queue/datastore behavior. It does not establish cross-host partitions, clock/failover behavior, Redis counter rollback/restore, remote-provider billing/cancellation, container GPU access, or distributed retention/project coordination. Those requirements and the broader master-platform roadmap remain open.
+
+## Benchmark lease expiry and checkpoint takeover — 2026-11-23
+
+Reproduced and fixed two lease failures: a renewal that never replies previously left its worker active indefinitely, and a delayed acquisition acknowledgement granted a fresh local lease after its original TTL. A monotonic deadline now starts before the Redis request, expires independently of pending renewal I/O, rejects late acquisition replies, and cannot be revived by late renewal replies. The signal getter checks elapsed time synchronously after event-loop delay. Execution rechecks ownership before dispatch/checkpoint/terminal mutations; Mongo takeover requires a strictly newer fence, including cancellation and uncertain-call recovery.
+
+Backend build/lint and all seven Benchmark suites / 45 tests pass. Isolated real Redis/MongoDB acceptance uses the default 30-second lease and a held renewal reply. Replacement resumes an actual committed checkpoint with exactly six total synthetic calls, retains the first result, and does not duplicate the start event. Mongo rejects an older executor even when its local signal is unaware of expiry. The real Ollama HTTP adapter closes a held loopback fixture stream on lease loss; replacement interrupts the uncertain call without replay or stale overwrite. Exact records, temporary containers/network were removed; existing volume identities were preserved. [Evidence](output/verification/benchmark-lease-live.json). Reproduce with `npm run verify:benchmark-lease` after building the backend.
+
+This verifies production lease/executor code against real datastores with controlled pauses and synthetic/local HTTP provider responses. It is not a complete cross-host worker-process failure matrix, GPU proof, or external-provider billing/cancellation acceptance. Already-issued remote work cannot be undone by local cancellation. Redis fence rollback/restore, cross-host timing/failover, multi-replica retention quotas, and distributed project coordination remain open; the full master-platform goal stays active.
+
+## Repository importer report consistency — 2026-11-22
+
+The shared importer response validator now reconciles the complete tree with file/directory/byte/depth/test totals and language aggregates, rejects duplicate/colliding paths, requires manifests to match package files, and verifies dependency/framework references and capped signal evidence. Retained dependency counts account for the documented global cap and sensitive-spec omission. Checks use bounded metadata; the API does not reopen or decompress the archive.
+
+This work also fixed valid explicit ZIP directories being rejected by the response validator: canonical trailing-slash directory entries now pass, with file-only fields rejected on directories. Real isolated-child and Unix-socket parser tests cover directory reports. Contradictory responses are rejected and a subsequent valid request succeeds.
+
+Backend build/lint and 69 focused tests pass. The compiled production child-process verifier passes concurrent parsing, parent responsiveness, encrypted-input errors, forged-summary rejection, subsequent recovery, and zero remaining children. [Evidence](output/verification/repository-report-contract.json). This is local source/native-process acceptance; existing deployment images have not been replaced. Internal consistency is not independent verification of archive contents. Broader fuzz/soak/sizing, portable multi-node isolation, and distributed quotas/leases remain unfinished.
+
+## Legacy RAG indexing reconciliation — 2026-11-22
+
+Added a forward-only maintenance migration for old synchronous sources left indexing without a lease. Read-only inspection emits an owner-scoped manifest of at most 100 IDs/hashes/timestamps. Application requires an explicit stopped-writer attestation and matches each record's identity, owner, hash, timestamp, and unleased/unpublished state before marking it failed. Whole-manifest validation precedes writes. Active, published, changed, and other-owner records are preserved; source content/metadata is retained, and the migration never deletes sources or vectors.
+
+Isolated real-Mongo acceptance passed paging, read-only inspection, malformed-manifest rejection, conditional state changes, idempotence, and content preservation, alongside quota contention/restart and retry/publication regressions. [Evidence](output/verification/rag-quota-live.json) · [Operator procedure](docs/RAG_VECTOR_CLEANUP.md#legacy-synchronous-indexing-reconciliation).
+
+This provides a tested recovery tool, not automatic abandonment detection or completed maintenance of existing data. All legacy writers must remain stopped during application; the attestation cannot enforce that externally. Historical orphan-only collections without trustworthy registrations still require operator reconciliation. Distributed project coordination and the broader platform roadmap remain unfinished.
+
+## Automatic RAG vector cleanup — 2026-11-22
+
+Cleanup ownership follow-up: collection registration now also constrains each candidate vector to its registered owner, including orphan vectors with no remaining source. Eleven focused cleanup tests, backend build/lint, and the final real-Ollama/Chroma/Chrome recovery run pass; a foreign-owner orphan survives repeated cleanup scans and its exact test fixture is removed afterward.
+
+Opt-in `RAG_VECTOR_CLEANUP_ENABLED=true` now runs bounded metadata-only scans and deletes obsolete generation vectors and late writes after source deletion. Published generations, active leased writes, and legacy unleased indexing sources are preserved. MongoDB registration binds deletion authority to the Chroma endpoint/tenant/database and collection identity; unknown or unregistered data is preserved. Source-backed enrollment is read-only by default and idempotent with `--apply`.
+
+The final isolated production native-API/Ollama/Chroma/Chrome run passed enrollment, removal of 100 obsolete vectors, active-write preservation across scan intervals, late-write cleanup, namespace mismatch protection, crash/retry/quota/browser acceptance, and datastore restart. Exact fixtures were removed and pre-existing volume identities preserved. Backend build/lint and 86 suites / 646 tests pass; production Compose and Kubernetes manifest contracts pass. [Live evidence](output/verification/rag-recovery-live.json) · [Rollout and recovery](docs/RAG_VECTOR_CLEANUP.md).
+
+Templates default to disabled. Cleanup is eventual, with no fixed latency or sustained-load guarantee. Historical orphan-only collections without registration and legacy unleased indexing records still need reconciliation. Remote/Kubernetes worker execution, distributed project coordination, DOCX/repository ingestion, reranking, and the remaining platform phases are unfinished.
+
+## Durable indexing retry and publication safety — 2026-11-22
+
+The background worker retries adapter-classified transient failures at most three total attempts, with Mongo-server-time 5-second and 10-second backoff. Queued status prevents late heartbeats from erasing backoff; stale tokens cannot requeue another worker's attempt. Terminal validation, authorization, cancellation, and unknown errors do not receive automatic retries. The private input snapshot is retained on failure and removed when ready publication succeeds.
+
+Real end-to-end acceptance exposed a Chroma adapter classification gap: HTTP 503 was previously terminal. The adapter now marks 408, 429, 500, 502, 503, and 504 retryable; 400/401/403/404/409/422/501/505 remain terminal. The isolated production API with real host Ollama/Chroma passes a proxy-injected 503, API restart during persisted backoff, and successful second-attempt publication. Three injected 503 responses pass real 5s/10s backoff and terminal exhaustion without a fourth dispatch. Existing crash/generation, browser upload/quota, ownership, datastore restart, exact cleanup, and volume-preservation checks also pass. [Evidence](output/verification/rag-recovery-live.json).
+
+Publication error cleanup is now fenced: the repository returns whether its failure/requeue transition matched an active owner, and vector deletion occurs only after that confirmed transition. This prevents a lost Mongo ready acknowledgement from deleting already-published vectors. Unit regression covers uncertain publication and unavailable failure acknowledgement. An isolated real-Mongo test commits ready, simulates the lost reply, and verifies that ready metadata, generation, and synthetic vectors remain intact. [Evidence](output/verification/rag-quota-live.json).
+
+Backend build/lint and all 85 suites / 632 tests pass. The 200-source quota is also verified at the real production API/browser boundary. This is local native acceptance, not remote/Kubernetes or distributed project coordination. Automatic stale-vector cleanup, late writes after deletion, and legacy synchronous-orphan reconciliation remain unfinished; full platform completion is still pending.
+
+
 ## Atomic Knowledge source quota — 2026-11-21
 
 Admission now stores a private integer slot on the same source document. A unique partial `{ ownerId, quotaSlot }` index bounds new sources to 200 per owner across all statuses and scopes. Concurrent slot conflicts retry only another free slot; document deduplication and ambiguous database failures do not silently consume extra capacity. Deletion releases capacity atomically with source removal. Missing or incompatible enforcing indexes fail closed.

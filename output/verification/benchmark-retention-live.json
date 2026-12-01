@@ -1,0 +1,13 @@
+{
+  "topology": "eight independent production repository writers, isolated real MongoDB/Redis and authenticated API; no inference",
+  "checks": [
+    "Eight independent Node writers contend for four remaining slots: exactly four admissions and 28 quota rejections; all 96 legacy/malformed-slot records across scopes remain unchanged; missing index fails closed and additive migration is idempotent",
+    "Crash after insertion leaves a counted durable run; owner deletion releases capacity; independent owner fills exactly 100 slots under eight-process contention; pre-existing 101-record owner is preserved and refused new admission; slots stay private",
+    "Authenticated production API admits slot 100, rejects record 101 with stable 409 quota error, hides private slot, and preserves one-active-owner 429 without consuming a slot",
+    "MongoDB and production API restart preserve exact retained records and enforcing index; full-owner admission remains rejected and authenticated history recovers",
+    "Exact fixture-owner benchmark records removed from isolated database",
+    "Exact fixture containers/network removed; existing volume identities unchanged"
+  ],
+  "status": "PASS",
+  "scratch": "/tmp/kfive-benchmark-7d9419228f763433-K1ombe"
+}

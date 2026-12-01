@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import axios, { AxiosError, AxiosInstance } from 'axios';
 
 export const CHROMA_DEFAULT_TENANT = 'default_tenant';
@@ -254,6 +255,7 @@ function normalizeResponseMetadata(value: unknown): ChromaMetadata | null {
 }
 
 export class ChromaClient {
+  readonly namespaceId: string;
   private readonly client: AxiosInstance;
   private readonly tenant: string;
   private readonly database: string;
@@ -268,6 +270,7 @@ export class ChromaClient {
     this.database = config.database ?? CHROMA_DEFAULT_DATABASE;
     validateNamespace(this.tenant, 'Chroma tenant');
     validateNamespace(this.database, 'Chroma database');
+    this.namespaceId = createHash('sha256').update(`${baseUrl}\0${this.tenant}\0${this.database}`).digest('hex');
     this.client = client ?? axios.create({
       baseURL: baseUrl,
       timeout: timeoutMs,
@@ -321,6 +324,57 @@ export class ChromaClient {
       );
       return normalizeCollection(response.data);
     });
+  }
+
+  async listCollections(offset: number, limit: number): Promise<ChromaCollection[]> {
+    this.validatePage(offset, limit);
+    return this.run(async () => {
+      const response = await this.client.get(`${CHROMA_API_PREFIX}/collections`, {
+        params: { ...this.namespaceParams(), offset, limit },
+      });
+      if (!Array.isArray(response.data) || response.data.length > limit) invalidResponse('Invalid collection page.');
+      const rows = response.data.map(normalizeCollection);
+      if (new Set(rows.map((row) => row.id)).size !== rows.length) invalidResponse('Duplicate collection identifiers.');
+      return rows;
+    });
+  }
+
+  async listRecordMetadata(collectionId: string, offset: number, limit: number): Promise<Array<{ id: string; metadata: ChromaMetadata | null }>> {
+    validateCollectionId(collectionId);
+    this.validatePage(offset, limit);
+    return this.run(async () => {
+      const response = await this.client.post(`${CHROMA_API_PREFIX}/collections/${encodeURIComponent(collectionId)}/get`, {
+        offset, limit, include: ['metadatas'],
+      });
+      const { ids, metadatas } = response.data ?? {};
+      if (!Array.isArray(ids) || !Array.isArray(metadatas) || ids.length !== metadatas.length
+        || ids.length > limit || new Set(ids).size !== ids.length) invalidResponse('Invalid vector metadata page.');
+      return ids.map((id, index) => {
+        try { validateRecordId(id); } catch { invalidResponse('Invalid vector identifier.'); }
+        const metadata = metadatas[index];
+        if (metadata !== null) {
+          try { validateMetadata(metadata); } catch { invalidResponse('Invalid vector metadata.'); }
+        }
+        return { id, metadata };
+      });
+    });
+  }
+
+  async deleteIds(collectionId: string, ids: string[]): Promise<void> {
+    validateCollectionId(collectionId);
+    if (!Array.isArray(ids) || !ids.length || ids.length > CHROMA_MAX_RECORDS || new Set(ids).size !== ids.length) {
+      invalidArgument('Invalid bounded vector deletion.');
+    }
+    ids.forEach(validateRecordId);
+    await this.run(async () => {
+      await this.client.post(`${CHROMA_API_PREFIX}/collections/${encodeURIComponent(collectionId)}/delete`, { ids });
+    });
+  }
+
+  private validatePage(offset: number, limit: number): void {
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > CHROMA_MAX_RECORDS) {
+      invalidArgument('Invalid bounded Chroma page.');
+    }
   }
 
   async upsert(collectionId: string, records: ChromaUpsertRecord[]): Promise<void> {
@@ -485,7 +539,8 @@ export class ChromaClient {
       if (axiosError.response.status === 404) {
         return new ChromaClientError('The requested Chroma resource was not found.', 'NOT_FOUND');
       }
-      return new ChromaClientError('The Chroma service rejected the request.', 'REQUEST_REJECTED');
+      const retryable = [408, 429, 500, 502, 503, 504].includes(axiosError.response.status);
+      return new ChromaClientError('The Chroma service rejected the request.', 'REQUEST_REJECTED', retryable);
     }
     return new ChromaClientError('The configured Chroma service is unavailable.', 'UNAVAILABLE', true);
   }

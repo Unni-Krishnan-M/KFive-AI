@@ -13,22 +13,31 @@ expected_uid=1000
 with_observability=0
 with_datadog=0
 with_gitops=0
+with_local_tls=0
+with_rag=0
 while (( $# > 0 )); do
   case "$1" in
     --with-observability) with_observability=1 ;;
     --with-datadog) with_observability=1; with_datadog=1 ;;
     --with-gitops) with_gitops=1 ;;
+    --with-local-tls) with_local_tls=1 ;;
+    --with-rag) with_rag=1; with_local_tls=1 ;;
     --help|-h)
-      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops]"
+      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops] [--with-local-tls|--with-rag]"
       exit 0
       ;;
     *)
-      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops]" >&2
+      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops] [--with-local-tls|--with-rag]" >&2
       exit 2
       ;;
   esac
   shift
 done
+
+if (( with_local_tls && (with_observability || with_gitops) )); then
+  echo "Local TLS currently supports only the core profile; additional routes need their own HTTPS acceptance." >&2
+  exit 2
+fi
 
 if (( with_observability && with_gitops )); then
   echo "The first GitOps slice manages only the core; combine observability in a later slice." >&2
@@ -51,6 +60,35 @@ fi
 for command_name in curl docker kind kubectl node; do
   command -v "$command_name" >/dev/null || { echo "Missing required command: $command_name" >&2; exit 1; }
 done
+
+# Never apply an HTTP profile over a working secure browser deployment. Keep
+# this preflight ahead of bridge, image, Secret and workload mutations.
+kubectl() { command kubectl --context kind-kfive "$@"; }
+if kind get clusters | grep -Fxq "$cluster_name"; then
+  existing_tls=$(kubectl -n kfive get secret kfive-local-tls --ignore-not-found -o jsonpath='{.type}')
+  existing_origin=$(kubectl -n kfive get configmap kfive-config --ignore-not-found -o jsonpath='{.data.PUBLIC_BASE_URL}')
+  existing_rag=$(kubectl -n kfive get configmap kfive-config --ignore-not-found -o jsonpath='{.data.RAG_BACKGROUND_INDEXING_ENABLED}')
+  if (( ! with_rag )) && [[ "$existing_rag" == true ]]; then
+    echo "Refusing to disable the active RAG worker. Use --with-rag or drain work before a deliberate configuration migration." >&2
+    exit 1
+  fi
+  if (( ! with_local_tls )) && { [[ -n "$existing_tls" ]] || [[ "$existing_origin" == https:* ]]; }; then
+    echo "Refusing to downgrade existing TLS. Use --with-local-tls for the supported core profile." >&2
+    exit 1
+  fi
+  if (( with_local_tls )) && [[ "$existing_tls" != kubernetes.io/tls ]]; then
+    echo "Local TLS requires the validated kfive-local-tls Secret; see docs/KUBERNETES.md." >&2
+    exit 1
+  fi
+elif (( with_local_tls )); then
+  echo "Initialize the core and provision its validated TLS identity before using --with-local-tls." >&2
+  exit 1
+fi
+
+if (( with_rag )); then
+  curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags \
+    | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{if(!JSON.parse(s).models?.some(m=>m.name==="all-minilm:22m"))throw Error("Install the local all-minilm:22m embedding model before enabling RAG.")})'
+fi
 
 secret_dir=$(mktemp -d "${TMPDIR:-/tmp}/kfive-kind-secrets.XXXXXX")
 cleanup() { rm -rf -- "$secret_dir"; }
@@ -110,7 +148,8 @@ docker exec "${cluster_name}-control-plane" cat /run/kfive-host-ollama/.kfive-ow
   | cmp - "$ollama_socket_dir/.kfive-owned"
 docker exec "${cluster_name}-control-plane" cat /var/lib/kubelet/config.yaml \
   | node -e 'const fs=require("fs"),yaml=require("js-yaml");const c=yaml.load(fs.readFileSync(0,"utf8"));if(c.podPidsLimit!==256||c.memorySwap?.swapBehavior!=="NoSwap")throw new Error("Existing kind node lacks the required PID/swap bounds; preserve its data and migrate deliberately before deploying the importer.")'
-docker exec -i "${cluster_name}-control-plane" sh -s < scripts/kind-repository-socket.sh
+docker exec -i "${cluster_name}-control-plane" sh -c "$(cat scripts/kind-repository-socket.sh)" \
+  kfive-repository-socket --install < scripts/kind-repository-socket.sh
 
 docker image inspect kfive-ai-ollama-bridge:latest >/dev/null 2>&1 \
   || { echo "Missing local image: kfive-ai-ollama-bridge:latest" >&2; exit 1; }
@@ -186,6 +225,10 @@ if (( with_datadog )); then
 fi
 if (( with_gitops )); then
   scripts/kfive-argocd-bootstrap.sh
+elif (( with_rag )); then
+  kubectl apply -k k8s/local-rag
+elif (( with_local_tls )); then
+  kubectl apply -k k8s/local-tls
 else
   kubectl apply -k k8s/base
 fi
@@ -219,7 +262,9 @@ if (( with_observability )); then
   kubectl -n kfive-observability rollout status daemonset/fluent-bit --timeout=240s
 fi
 
-echo "KFive kind core is ready at http://kfive.local:8088 (map kfive.local to 127.0.0.1 if needed)."
+scheme=http
+if (( with_local_tls )); then scheme=https; fi
+echo "KFive kind core is ready at $scheme://kfive.local:8088 (map kfive.local to 127.0.0.1 if needed)."
 if (( with_observability )); then
   echo "Grafana is ready at http://kfive.local:8088/grafana/."
 fi

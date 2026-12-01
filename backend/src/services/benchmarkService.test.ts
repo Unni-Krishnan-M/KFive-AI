@@ -158,6 +158,14 @@ describe('BenchmarkService durable queue control plane', () => {
     expect(current.projects.resolveActiveProject).toHaveBeenCalledTimes(2);
   });
 
+  it('preserves an atomic quota rejection after the advisory count admitted the request', async () => {
+    const current = service();
+    const prepared = await current.service.prepare(ownerId, { model: 'phi3', suiteId: 'chat-core-v1' });
+    current.repo.create = jest.fn().mockRejectedValue(new BenchmarkRunError('Quota reached', 'BENCHMARK_LIMIT_REACHED', 409));
+    await expect(current.service.start(prepared)).rejects.toMatchObject({ code: 'BENCHMARK_LIMIT_REACHED', statusCode: 409 });
+    expect(current.queue.enqueue).not.toHaveBeenCalled();
+  });
+
   it('terminalizes a created run when dispatch fails and returns a safe queue error', async () => {
     const current = service(repository(), dispatcher({ enqueue: jest.fn().mockRejectedValue(new Error('redis password')) }));
     const prepared = await current.service.prepare(ownerId, { model: 'phi3', suiteId: 'chat-core-v1' });

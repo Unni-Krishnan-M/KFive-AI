@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-11-30T17:11:27.095Z",
+  "origin": "https://kfive.local:8088",
+  "checks": [
+    "HTTPS ingestion returns queued; production worker publishes ready using real local embeddings",
+    "Real Phi3 answer with owned source reference; second owner cannot list, delete or query the source",
+    "Backend restart preserves exact published source and retrieves its reference again",
+    "Exact accounts, source, vectors and empty owned collection removed; PVC/Secret identities unchanged"
+  ],
+  "fixtures": [
+    {
+      "id": "6b0dae3f93ed6300091996ae",
+      "email": "kind-rag-b344ea7078396460@example.invalid"
+    },
+    {
+      "id": "6b0dae3f93ed6300091996b2",
+      "email": "kind-rag-a99c1ff33de2dbe6@example.invalid"
+    }
+  ],
+  "sourceIds": [
+    "6b0dae4093ed6300091996b9"
+  ],
+  "finishedAt": "2026-11-30T17:12:00.668Z"
+}

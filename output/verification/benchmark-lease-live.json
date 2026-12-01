@@ -1,0 +1,13 @@
+{
+  "topology": "production lease/executor, isolated real Redis/MongoDB, synthetic provider and post-checkpoint pause; no GPU/external-provider claim",
+  "checks": [
+    "Real Redis renewal applied but reply held: default 30-second local deadline expires, late acknowledgement cannot revive it, natural Redis expiry allows replacement, and stale release preserves replacement",
+    "Actual Mongo checkpoint survives lease loss; replacement resumes remaining calls with exactly six total dispatches, no duplicate start event, preserved first result, and stale unaware executor cannot reclaim newer fence",
+    "Real Mongo rejects older fences for uncertain-call and cancellation takeover; newer owners interrupt without replay and complete cancellation without dispatch",
+    "Real Ollama HTTP adapter closes a held local fixture stream after Redis ownership loss; replacement interrupts uncertain call, old execution cannot overwrite it, and exactly one provider request is observed",
+    "Exact benchmark fixture records removed",
+    "Exact fixture containers/network removed; existing volume identities unchanged"
+  ],
+  "status": "PASS",
+  "scratch": "/tmp/kfive-benchmark-398d6a9a982ac889-TsEE7B"
+}

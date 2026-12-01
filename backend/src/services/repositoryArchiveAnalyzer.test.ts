@@ -1,5 +1,7 @@
-import { analyzeRepositoryZip, RepositoryArchiveError } from './repositoryArchiveAnalyzer';
+import { analyzeRepositoryZip, RepositoryArchiveError, RepositoryArchiveReport } from './repositoryArchiveAnalyzer';
 import { deflateRawSync } from 'zlib';
+import { validateRepositoryArchiveReport } from './repositoryArchiveIsolationProtocol';
+import { createIsolatedRepositoryZipAnalyzer } from './repositoryArchiveIsolation';
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, value) => {
   let crc = value;
@@ -42,6 +44,71 @@ function makeZip(inputs: ZipInput[]): Buffer {
   end.writeUInt32LE(centralSize, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...local, ...central, end]);
 }
+
+describe('repository report semantic contract', () => {
+  const inputs = [
+    { name: 'src/' },
+    { name: 'src/index.ts', content: 'export const value = 1;' },
+    { name: 'tests/index.test.ts', content: 'test source' },
+    { name: 'package.json', content: JSON.stringify({ dependencies: { react: '18', express: '4' }, scripts: { test: 'unused' } }) },
+  ];
+  const request = { buffer: makeZip(inputs), originalName: 'repo.zip', mimeType: 'application/zip' };
+
+  it('accepts explicit directories and complete evidence from the real isolated parser', async () => {
+    const report = await createIsolatedRepositoryZipAnalyzer()(request.buffer, request.originalName, request.mimeType);
+    expect(validateRepositoryArchiveReport(report, request)).toEqual(report);
+    expect(report.summary).toMatchObject({ directoryCount: 1, fileCount: 3, testFileCount: 1, maxDepth: 2 });
+  }, 20_000);
+
+  it.each([
+    ['file total', (r: RepositoryArchiveReport) => { r.summary.fileCount++; }],
+    ['byte total', (r: RepositoryArchiveReport) => { r.summary.declaredUncompressedBytes++; }],
+    ['depth', (r: RepositoryArchiveReport) => { r.summary.maxDepth++; }],
+    ['test count', (r: RepositoryArchiveReport) => { r.summary.testFileCount = 0; }],
+    ['missing file size', (r: RepositoryArchiveReport) => { delete r.tree[1].declaredBytes; }],
+    ['directory file fields', (r: RepositoryArchiveReport) => { r.tree[0].declaredBytes = 0; }],
+    ['duplicate path', (r: RepositoryArchiveReport) => { r.tree[2].path = r.tree[1].path; }],
+    ['case collision', (r: RepositoryArchiveReport) => { r.tree[2].path = r.tree[1].path.toUpperCase(); }],
+    ['file parent collision', (r: RepositoryArchiveReport) => { r.tree[2].path = 'src/index.ts/child'; }],
+    ['reverse file parent collision', (r: RepositoryArchiveReport) => { r.tree[1].path = 'nested/child'; r.tree[2].path = 'nested'; }],
+    ['language total', (r: RepositoryArchiveReport) => { r.languages[0].files++; }],
+    ['missing language', (r: RepositoryArchiveReport) => { r.languages.pop(); }],
+    ['duplicate language', (r: RepositoryArchiveReport) => { r.languages.push(r.languages[0]); }],
+    ['dangling manifest', (r: RepositoryArchiveReport) => { r.manifests[0].path = 'missing/package.json'; }],
+    ['missing manifest', (r: RepositoryArchiveReport) => { r.manifests = []; r.summary.packageManifestCount = 0; }],
+    ['duplicate manifest', (r: RepositoryArchiveReport) => { r.manifests.push(r.manifests[0]); r.summary.packageManifestCount++; }],
+    ['dangling dependency', (r: RepositoryArchiveReport) => { r.dependencies[0].manifestPath = 'missing/package.json'; }],
+    ['duplicate dependency', (r: RepositoryArchiveReport) => { r.dependencies.push(r.dependencies[0]); }],
+    ['dependency count', (r: RepositoryArchiveReport) => { r.manifests[0].dependencyCount++; }],
+    ['dangling framework', (r: RepositoryArchiveReport) => { r.frameworks[0].dependency = 'missing-framework'; }],
+    ['duplicate framework', (r: RepositoryArchiveReport) => { r.frameworks.push(r.frameworks[0]); }],
+    ['missing signal', (r: RepositoryArchiveReport) => { r.signals = []; }],
+    ['dangling warning', (r: RepositoryArchiveReport) => { r.warnings.push({ code: 'TEST', message: 'test', path: 'missing' }); }],
+    ['false truncation', (r: RepositoryArchiveReport) => { r.warnings.push({ code: 'DEPENDENCY_LIMIT_REACHED', message: 'test', path: 'package.json' }); }],
+  ])('rejects inconsistent %s', async (_name, mutate) => {
+    const report = await analyzeRepositoryZip(request.buffer, request.originalName, request.mimeType);
+    (mutate as (report: unknown) => void)(report);
+    expect(validateRepositoryArchiveReport(report, request)).toBeUndefined();
+  });
+
+  it('accepts legitimate omitted, invalid, and capped manifest evidence and capped signals', async () => {
+    const many = Object.fromEntries(Array.from({ length: 510 }, (_, i) => [`package-${i}`, '1']));
+    const buffer = makeZip([
+      { name: 'private/package.json', content: JSON.stringify({ dependencies: { private: 'https://user:password@example.test/repo' } }) },
+      { name: 'bad/package.json', content: '{broken' },
+      { name: 'package.json', content: JSON.stringify({ dependencies: many }) },
+      ...Array.from({ length: 105 }, (_, i) => ({ name: `tests/${i}.test.js`, content: '' })),
+    ]);
+    const input = { ...request, buffer };
+    const report = await analyzeRepositoryZip(buffer, input.originalName, input.mimeType);
+    expect(report.dependencies).toHaveLength(500); expect(report.signals).toHaveLength(100);
+    expect(report.summary.testFileCount).toBe(105);
+    expect(report.warnings.map(warning => warning.code)).toEqual(expect.arrayContaining([
+      'SENSITIVE_DEPENDENCY_SPEC_OMITTED', 'INVALID_PACKAGE_MANIFEST', 'DEPENDENCY_LIMIT_REACHED',
+    ]));
+    expect(validateRepositoryArchiveReport(report, input)).toEqual(report);
+  });
+});
 
 function makeHostileEndRecordCandidates(): Buffer {
   const centralEntries = 2_000;

@@ -93,6 +93,26 @@ function installMemoryStore(executor: BenchmarkExecutor, initial: BenchmarkRunRe
 
 describe('BenchmarkExecutor durable execution path', () => {
   afterEach(() => jest.restoreAllMocks());
+  it('does not touch a run when its lease is already expired', async () => {
+    const controller = new AbortController(); controller.abort();
+    const executor = new BenchmarkExecutor(); const memory = installMemoryStore(executor, queuedRun());
+    await executor.execute(runId, { ...lease(), signal: controller.signal }, new AbortController().signal);
+    expect(memory.subject.load).not.toHaveBeenCalled(); expect(memory.subject.claim).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch when ownership expires while the call-start write is in flight', async () => {
+    const controller = new AbortController(); const chatStream = jest.fn();
+    const executor = new BenchmarkExecutor(() => provider(chatStream), unavailableGpu);
+    const memory = installMemoryStore(executor, queuedRun());
+    const mark = memory.subject.markCallStarted;
+    memory.subject.markCallStarted = jest.fn(async (...args: unknown[]) => {
+      const result = await mark(...args); controller.abort(); return result;
+    });
+    await executor.execute(runId, { ...lease(), signal: controller.signal }, new AbortController().signal);
+    expect(chatStream).not.toHaveBeenCalled(); expect(memory.subject.checkpoint).not.toHaveBeenCalled();
+    expect(memory.subject.terminal).not.toHaveBeenCalled();
+  });
+
   it('executes exactly six sequential fixed-suite calls and checkpoints before terminal success', async () => {
     let active = 0; let maximumActive = 0; let monotonic = 0;
     const chatStream = jest.fn(async (_request, onEvent) => {

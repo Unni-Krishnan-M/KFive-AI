@@ -58,6 +58,37 @@ Infrastructure synchronizes and becomes healthy before application resources are
 
 `kind:down` normally validates and removes the owned private Ollama socket directory before deleting its mounted node. If a Docker-daemon restart has stopped the bridge and recreated that bind source, recovery is allowed only when the directory is host-root-owned, mode 0755, completely empty, and attached as the exact read-only mount of the owned `kfive-control-plane`; the node is deleted first and an isolated no-network/no-capability container removes only that exact orphan. Symlinks, foreign contents, ownership/mode mismatches, unexpected mounts, and unowned nodes still abort teardown.
 
+## Trusted HTTPS for the local core
+
+Browser authentication requires a secure context. `http://kfive.local:8088` does not supply the browser APIs required by session ownership. Use a certificate with a `kfive.local` SAN and matching owner-only private key, trusted by the browser/OS used for this local deployment. Do not bypass certificate validation or weaken the authentication guard.
+
+For an existing core with no TLS Secret, inspect then apply the reviewed transition:
+
+```bash
+node scripts/kind-tls.cjs /absolute/path/tls.crt /absolute/path/tls.key
+node scripts/kind-tls.cjs /absolute/path/tls.crt /absolute/path/tls.key --apply
+```
+
+This creates `kfive-local-tls`, mounts it read-only in Traefik, enables TLS 1.2 minimum with strict SNI, redirects HTTP to HTTPS on port 8088, aligns `PUBLIC_BASE_URL`/`CORS_ORIGIN`, and restarts the backend. Private key material travels through kubectl stdin and is not stored in tracked manifests. The transition refuses an existing Secret/configuration; inspect partial state before retrying. Certificate trust is a separate explicit host configuration; this tool does not install trust or perform renewal/rotation.
+
+Subsequent core deployments use `npm run kind:up -- --with-local-tls`. This selects `k8s/local-tls` and requires the pre-provisioned Secret. Setup without the flag refuses a deployment already using TLS before changing images, bridge or workloads. TLS with observability or GitOps is not yet supported by this setup path, since those additional routes still require HTTPS acceptance. The overlay preserves base data resources and network policies. Do not apply the HTTP base directly over a secure deployment.
+
+On November 30, the overlay matched the live routes, origin and certificate mount. Chrome login, metadata-history pagination, reload and viewport bounds passed using trusted HTTPS without security bypass flags. This is local core acceptance, not public certificate issuance, renewal, remote cluster acceptance, or a complete feature/accessibility audit. See [browser evidence](../output/verification/kind-frontend-live.json) and [overlay comparison](../output/verification/kind-tls-overlay-live.json).
+
+## Local RAG profile
+
+After provisioning trusted local TLS and installing `all-minilm:22m` in host Ollama, use `npm run kind:up -- --with-rag`. The `k8s/local-rag` overlay retains the TLS profile, selects that embedding model and enables the Mongo-backed indexing worker inside the backend process. It does not deploy a separate queue worker or enable vector cleanup. Setup refuses to disable an already-active worker unless an operator deliberately migrates the configuration after draining work. Existing quota indexes and old-writer drain requirements still apply.
+
+Run the deployed-path acceptance with:
+
+```bash
+KFIVE_KIND_TLS_CERT_FILE=/absolute/path/tls.crt npm run kind:verify:rag
+```
+
+This opt-in test creates two exact accounts and one source, calls real local embedding/chat models, restarts the backend, checks published-source preservation and retrieval, then removes its accounts, source, vectors and empty collection under identity guards. It verifies PVC/Secret identities and writes `output/verification/kind-rag-live.json`. If interrupted, inspect the recorded fixture IDs and current process state before retrying. It does not test browser upload, model quality, interrupted in-flight indexing, or remote providers.
+
+The November 30 live run passed after restoring the owned host bridge with the guarded socket recovery tool. Host reboot can still recreate the `/tmp` bridge bind source and stop the bridge; automatic reboot recovery is not claimed. Do not bypass ownership checks or delete the cluster to repair this state.
+
 ## Host Ollama boundary
 
 Ollama remains loopback-only on the host. A route-allowlisted, non-root, read-only bridge shares a mode-0660 Unix socket through a read-only kind node mount and a read-only backend mount. There is no Ollama TCP listener, Kubernetes Service, or EndpointSlice. The socket directory rejects symlinks, unexpected ownership/modes, foreign contents, unowned bridge containers, and stale/mismatched node mounts. A live bridge restart proved the backend reconnects to the recreated socket.

@@ -10,6 +10,35 @@ function redis(overrides: Partial<LeaseRedis> = {}): LeaseRedis {
 }
 
 describe('BenchmarkResourceLease', () => {
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('observes elapsed monotonic time before overdue timer callbacks run', async () => {
+    let now = 0;
+    const lease = await new BenchmarkResourceLease(redis(), 30_000, 10_000, () => now).tryAcquire('paused-loop');
+    now = 30_001;
+    expect(lease?.signal.aborted).toBe(true);
+    await lease?.lost; await lease?.release();
+  });
+
+  it('expires locally when a renewal never replies and cannot revive on a late reply', async () => {
+    jest.useFakeTimers();
+    let reply!: (value: number) => void;
+    const store = redis({ eval: jest.fn().mockImplementationOnce(() => new Promise(resolve => { reply = resolve; })).mockResolvedValue(1) });
+    const lease = await new BenchmarkResourceLease(store, 30_000, 10_000).tryAcquire('stalled');
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(lease?.signal.aborted).toBe(true);
+    reply(1); await jest.advanceTimersByTimeAsync(10_000);
+    expect(lease?.signal.aborted).toBe(true);
+    await lease?.release();
+  });
+
+  it('does not grant a handle when acquisition acknowledgement outlives the TTL', async () => {
+    jest.useFakeTimers();
+    const store = redis({ set: jest.fn().mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('OK'), 30_001))) });
+    const pending = new BenchmarkResourceLease(store).tryAcquire('delayed');
+    await jest.advanceTimersByTimeAsync(30_001);
+    await expect(pending).resolves.toBeUndefined();
+  });
   it('acquires a fenced NX/PX lease, renews by token, and releases by token', async () => {
     jest.useFakeTimers();
     const store = redis();

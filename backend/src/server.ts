@@ -14,6 +14,8 @@ import { benchmarkService } from './services/benchmarkService';
 import { notebookRunService } from './services/notebookRunService';
 import { RagIndexingWorker } from './services/ragIndexingWorker';
 import { ragService } from './services/ragService';
+import { RagVectorCleanup } from './services/ragVectorCleanup';
+import { ChromaClient } from './services/chromaClient';
 import { chatService } from './services/chatService';
 import { closeHttpServerIfListening } from './utils/httpServer';
 
@@ -23,6 +25,10 @@ const ragIndexingWorker = new RagIndexingWorker(
   (claim) => ragService.executeIndexingClaim(claim),
   () => logger.error('Knowledge indexing worker operation failed'),
 );
+
+const ragVectorCleanup = config.ragVectorCleanupEnabled && config.chromaUrl
+  ? new RagVectorCleanup(new ChromaClient({ baseUrl: config.chromaUrl, timeoutMs: 5000 }),
+    () => logger.error('Knowledge vector cleanup scan failed')) : undefined;
 
 const app = createApp(config);
 const server = createServer(app);
@@ -135,6 +141,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
     if (chatGenerationRecoveryTimer) clearInterval(chatGenerationRecoveryTimer);
     await new Promise<void>((resolve) => io.close(() => resolve()));
     await closeHttpServerIfListening(server);
+    await ragVectorCleanup?.stop();
     await ragIndexingWorker.stop();
     await closeQueues();
     await disconnectRedis();
@@ -179,6 +186,7 @@ async function startServer(): Promise<void> {
       logger.warn('Reconciled benchmark runs', benchmarkRecovery);
     }
     if (config.ragBackgroundIndexingEnabled) ragIndexingWorker.start();
+    ragVectorCleanup?.start();
     startAgentRunRecoveryLoop();
     startWorkflowRunRecoveryLoop();
     startBenchmarkRunRecoveryLoop();

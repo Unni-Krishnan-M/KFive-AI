@@ -1,0 +1,13 @@
+{
+  "topology": "native production API/BullMQ workers, isolated real Redis/MongoDB, loopback HTTP provider fixture, post-checkpoint test-only pause",
+  "checks": [
+    "SIGKILL after actual checkpoint commit: a separate production worker resumes via BullMQ and API reconciliation with unchanged lease/lock timings, preserves the first result, emits one start event, and dispatches exactly six total HTTP calls",
+    "SIGSTOP during an actual HTTP call: a separate worker acquires a newer fence and interrupts without replay; SIGCONT resumes the stale process, which closes its stream and cannot overwrite the replacement terminal record",
+    "Both exact terminal fixture runs deleted through owner-authenticated API; worker processes stopped",
+    "Exact fixture containers/network removed; existing volume identities unchanged"
+  ],
+  "checkpointRecoveryMs": 119035,
+  "suspendedWorkerRecoveryMs": 117489,
+  "status": "PASS",
+  "scratch": "/tmp/kfive-benchmark-0c87d3ae28d6a3fd-jsEwHn"
+}

@@ -46,6 +46,10 @@ export interface RepositoryFramework { name: string; dependency: string; manifes
 export interface RepositorySignal { kind: 'tests' | 'docker' | 'compose' | 'ci' | 'kubernetes' | 'security'; path: string; severity?: 'info' | 'warning' }
 export interface RepositoryWarning { code: string; message: string; path?: string }
 
+// The tree is complete (never truncated). Summary/language totals describe that
+// tree; manifests and evidence reference its files. Dependencies/signals may be
+// capped at their declared limits; omitted sensitive specs still count toward
+// a manifest's dependencyCount. Both importer transports validate this contract.
 export interface RepositoryArchiveReport {
   source: { kind: 'zip'; originalName: string; mimeType: string; compressedBytes: number; sha256: string };
   summary: { fileCount: number; directoryCount: number; declaredUncompressedBytes: number; maxDepth: number; packageManifestCount: number; testFileCount: number };
@@ -283,7 +287,7 @@ function validateEntryType(entry: Entry, directory: boolean): void {
   }
 }
 
-function signalFor(filePath: string): RepositorySignal[] {
+export function repositorySignalsForPath(filePath: string): RepositorySignal[] {
   const lower = filePath.toLowerCase();
   const base = path.posix.basename(lower);
   const signals: RepositorySignal[] = [];
@@ -476,7 +480,7 @@ export async function analyzeRepositoryZip(
             const current = languages.get(language) ?? { files: 0, declaredBytes: 0 };
             current.files += 1; current.declaredBytes += entry.uncompressedSize; languages.set(language, current);
           }
-          const foundSignals = signalFor(validated.canonical);
+          const foundSignals = repositorySignalsForPath(validated.canonical);
           signals.push(...foundSignals.slice(0, Math.max(0, 100 - signals.length)));
           if (foundSignals.some((signal) => signal.kind === 'tests')) testFileCount += 1;
           if (path.posix.basename(validated.canonical).toLowerCase() === 'package.json') {

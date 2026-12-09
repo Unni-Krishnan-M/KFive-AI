@@ -1,0 +1,27 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-09T14:47:31.269Z",
+  "checks": [
+    "Authenticated HTTPS SSE completes six real Phi3 calls through the deployed queue worker",
+    "Second owner cannot list, read, stream, cancel or delete the run",
+    "Worker restart reaches pod-local readiness and preserves exact canonical completed record",
+    "Exact fixture runs/accounts removed; PVC/Secret identities preserved"
+  ],
+  "fixtures": [
+    {
+      "id": "6b196a03e1aa7a34beb42e4b",
+      "email": "kind-benchmark-193c8f2501e7b5a2@example.invalid"
+    },
+    {
+      "id": "6b196a04e1aa7a34beb42e50",
+      "email": "kind-benchmark-1aa710859a658a21@example.invalid"
+    }
+  ],
+  "run": {
+    "id": "6b196a04e1aa7a34beb42e54",
+    "status": "succeeded",
+    "completedCalls": 6,
+    "passedCalls": 6
+  },
+  "finishedAt": "2026-12-09T14:47:50.835Z"
+}

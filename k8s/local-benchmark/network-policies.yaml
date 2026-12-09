@@ -1,0 +1,43 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-benchmark-worker, namespace: kfive}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: benchmark-worker}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: mongodb}
+      ports: [{protocol: TCP, port: 27017}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: redis}
+      ports: [{protocol: TCP, port: 6379}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-benchmark-to-mongodb, namespace: kfive}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: mongodb}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: benchmark-worker}
+      ports: [{protocol: TCP, port: 27017}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-benchmark-to-redis, namespace: kfive}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: redis}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: benchmark-worker}
+      ports: [{protocol: TCP, port: 6379}]

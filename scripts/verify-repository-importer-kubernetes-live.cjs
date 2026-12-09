@@ -4,6 +4,8 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const http = require('node:http');
+const https = require('node:https');
+const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { buildZip, createNearMaximumFixture, createHostileFixtures } = require('./repository-importer-resource-lib.cjs');
@@ -13,6 +15,11 @@ if (!process.argv.includes('--allow-live-test')) {
   process.exit(2);
 }
 const context = ['--context', 'kind-kfive'];
+// Supplying a CA selects strict HTTPS; there is no insecure TLS or HTTP fallback.
+const ca = process.env.KFIVE_KIND_TLS_CERT_FILE
+  ? fs.readFileSync(process.env.KFIVE_KIND_TLS_CERT_FILE) : undefined;
+const transport = ca ? https : http;
+const origin = `${ca ? 'https' : 'http'}://kfive.local:8088`;
 const nonce = crypto.randomBytes(8).toString('hex');
 const identities = [];
 let importerScaledDown = false;
@@ -44,9 +51,9 @@ function protectedVolumes() {
   ]));
 }
 async function request(route, { method = 'GET', token, body, expected = 200 } = {}) {
-  // Native HTTP preserves the virtual Host header on all supported Node versions.
+  // Native transport preserves the virtual Host header and verifies TLS hostname/SNI.
   // Request is used only for standard FormData serialization, never for transport.
-  const prepared = new Request(`http://127.0.0.1:8088/api/v1${route}`, {
+  const prepared = new Request(`${origin}/api/v1${route}`, {
     method, body, headers: {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}),
@@ -54,7 +61,8 @@ async function request(route, { method = 'GET', token, body, expected = 200 } = 
   });
   const bytes = body === undefined ? undefined : Buffer.from(await prepared.arrayBuffer());
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname: '127.0.0.1', port: 8088, path: `/api/v1${route}`, method,
+    const req = transport.request({ hostname: '127.0.0.1', port: 8088,
+      ...(ca ? { ca, servername: 'kfive.local', rejectUnauthorized: true } : {}), path: `/api/v1${route}`, method,
       signal: AbortSignal.timeout(90_000), headers: { ...Object.fromEntries(prepared.headers), Host: 'kfive.local',
         ...(bytes ? { 'content-length': bytes.length } : {}) } }, (response) => {
       const chunks = []; let size = 0;

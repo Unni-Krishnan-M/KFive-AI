@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-08T14:45:57.386Z",
+  "finishedAt": "2026-12-08T14:46:41.722Z",
+  "nodeId": "fe06a6f4a6d46d1a6c185747179f7844addda38115f47ab78152940c767634c7",
+  "bridgeId": "49986e16a366e70232239fcfed210d7e723aa4750e944eab57e738da11845ee5",
+  "inode": "58:118",
+  "timerRestartedExistingBridge": true,
+  "protectedObjectsUnchanged": true,
+  "hostRebootVerified": false,
+  "linger": false
+}

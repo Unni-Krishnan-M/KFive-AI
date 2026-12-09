@@ -1,0 +1,26 @@
+{
+  "status": "PASS",
+  "at": "2026-12-09T14:53:12.185Z",
+  "checks": [
+    {
+      "target": "mongodb",
+      "result": "ALLOWED",
+      "positiveControl": "backend ALLOWED"
+    },
+    {
+      "target": "redis",
+      "result": "ALLOWED",
+      "positiveControl": "backend ALLOWED"
+    },
+    {
+      "target": "chromadb",
+      "result": "DENIED",
+      "positiveControl": "backend ALLOWED"
+    },
+    {
+      "target": "backend",
+      "result": "DENIED",
+      "positiveControl": "frontend ALLOWED"
+    }
+  ]
+}

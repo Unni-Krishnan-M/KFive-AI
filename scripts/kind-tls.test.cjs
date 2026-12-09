@@ -63,7 +63,8 @@ test('setup refuses an HTTP downgrade before any Docker mutation', () => {
     fs.writeFileSync(path.join(dir, 'env'), '');
     stub('id', 'echo 1000');
     stub('kind', 'echo kfive');
-    stub('kubectl', 'case "$*" in *secret*) echo kubernetes.io/tls;; *RAG_BACKGROUND*) echo "${KFIVE_TEST_RAG:-false}";; *) echo https://kfive.local:8088;; esac');
+    stub('systemctl', 'exit 1');
+    stub('kubectl', 'case "$*" in *benchmark-worker*) exit 0;; *secret*) echo kubernetes.io/tls;; *RAG_BACKGROUND*) echo "${KFIVE_TEST_RAG:-false}";; *) echo https://kfive.local:8088;; esac');
     stub('docker', `touch '${dir}/docker-called'; exit 42`);
     const result = spawnSync('bash', ['scripts/kfive-kind-up.sh'], { encoding: 'utf8', timeout: 10000,
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, KFIVE_ENV_FILE: path.join(dir, 'env') } });

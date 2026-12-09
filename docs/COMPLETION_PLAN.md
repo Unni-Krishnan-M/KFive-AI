@@ -199,3 +199,63 @@ No new image rollout or browser acceptance has been performed for this toolchain
 References: [Vite migration](https://vite.dev/guide/migration), [Vitest migration](https://vitest.dev/guide/migration/).
 
 [Evidence](../output/verification/toolchain-security-20261201.md)
+
+## Patched images deployed and browser accepted — recorded 2026-12-08
+
+The December 1 rollout and browser reports were inspected on December 8 and both report PASS. Frontend, backend and repository importer were deployed as `security-20261201`; the running backend confirmed Engine.IO 6.6.13 on Node 22.23.2. The frontend manifest is `sha256:dc252a87cc8a1885fd13218f47aaee7622078ba9595e6f643bd5ec60fb03e46d`; backend/importer manifest is `sha256:f9b655904a9e041430ef70c08a8b79ee21e25b1dbe59f76b97de54b66d8d5d64`.
+
+An initial digest-format mismatch triggered a successful frontend rollback. The corrected verifier proves the imported manifest-to-config mapping and checks the exact deployment image and reported runtime identity. The final rollout passed readiness and preserved all PVC/Secret identities. Chrome then passed HTTPS login, empty-upload rejection, real embedding ingestion, Phi3 answer/citation, owner isolation, 1440/768/375 viewport bounds, backend-restart persistence and UI deletion with no page runtime errors. Exact fixture accounts, sources, vectors and empty owned collections were cleaned up.
+
+All seven core pods are Ready at the December 8 inspection; that is a current readiness observation, not a repeated full browser run. The browser pass is dated December 1. Visual baseline remains inconclusive, accessibility is unaudited, and service workers were blocked in that browser run. Image OS vulnerability scanning and importer acceptance on the patched image remain open. The host socket bridge required ownership-checked recovery after reboot; unattended recovery remains incomplete. The full platform roadmap remains active.
+
+## Patched importer HTTPS acceptance — 2026-12-08
+
+The repository importer verifier now supports strict HTTPS via `KFIVE_KIND_TLS_CERT_FILE`, with explicit CA, hostname/SNI verification and no insecure fallback. The base HTTP overlay remains supported when no certificate is supplied; the TLS invocation is documented in `docs/KUBERNETES.md`.
+
+Live acceptance passed on `kfive-ai-backend:security-20261201`: runtime process/socket boundary, positive-control backend reachability and importer network denial, two concurrent near-limit ZIP imports with worker sampling, three hostile archive rejections without persisted reports, second-owner isolation, importer outage/read-only access/recovery, and backend-restart persistence. Seven exact fixture identities and their reports were removed. Kubernetes PVC/Secret and existing Compose volume identities are unchanged. Syntax and whitespace checks pass.
+
+This closes patched-image importer acceptance for this local kind deployment. Portable/multi-node isolation, broader fuzz/soak/sizing, distributed coordination and the rest of the master roadmap remain incomplete.
+
+## Guarded Ollama bridge timer recovery — 2026-12-08
+
+Added an ownership-checked bridge reconciler, guarded installer, and opt-in systemd user timer. The reconciler repaired the observed post-reboot root-owned empty socket directory, preserving node, bridge and inode identities. The installed timer leaves a healthy bridge running and automatically restored a deliberately stopped owned bridge in the final 44-second acceptance drill. Socket health, unchanged inode and unchanged Kubernetes PVC/Secret identities were verified.
+
+Socket lifecycle/recovery/reconciler tests, syntax checks, systemd unit validation and whitespace checks pass. The first live probe raced socket startup; the bounded readiness wait was corrected and the repeated drill passed. Maintenance and disable instructions are in `docs/KUBERNETES.md`.
+
+User lingering remains disabled: recovery is active while the user service manager runs, including after login. Pre-login recovery and full host-reboot acceptance are not proven. This does not establish model inference, remote/multi-node recovery or completion of the remaining platform roadmap.
+
+## Benchmark worker failure exit semantics — 2026-12-08
+
+Fixed the benchmark worker entry point so database/queue startup failures, uncaught exceptions and unhandled rejections exit with status 1 after cleanup. SIGTERM/SIGINT remain clean exits when cleanup succeeds. A fatal error arriving during an already-started graceful shutdown now preserves failure status instead of being ignored; cleanup failure also exits 1.
+
+Regression evidence: before the fix, three failure cases incorrectly returned 0 while both normal shutdown cases passed. After the fix, both worker suites pass (12 tests), including cleanup failure and fatal-during-shutdown cases. Backend build, lint and whitespace checks pass. Tests isolate process listeners and mock datastores; they do not establish live crash recovery.
+
+This is source-level work preparing a separate Kubernetes benchmark-worker deployment. The new entry point has not been rebuilt into the deployed image. Worker deployment/readiness, live container/provider execution, cross-host failover and the remaining master-platform requirements are still open.
+
+## Kubernetes benchmark worker execution and isolation — 2026-12-09
+
+Added the opt-in `k8s/local-benchmark` overlay and deployed a separate benchmark worker with pod-local readiness. It receives only MongoDB/Redis credential keys, no API signing secrets, no Service/HTTP port, no application PVCs or importer socket, and a read-only Ollama socket. Explicit policies allow datastore traffic; live positive-control probes verify Mongo/Redis access and Chroma/API denial. The corrected API positive control uses the permitted frontend path, since backend-to-backend Service traffic is denied by the existing policy.
+
+The worker image `kfive-ai-backend:benchmark-worker-20261208` was built and imported with manifest `sha256:5fcafba9ad947d9bccf1f10cfe36cbf4e1f511705dc6a99d970b542090a8b832` and config `sha256:f1366729b5d77621a0c23d1187cfde2399e285ab9d28d9d1e2d4babf9fef55d3`. The December 8 guarded rollout added only the worker and three policies, verified the runtime digest and preserved PVC/Secret identities. The API/importer images remain on their prior security build.
+
+December 9 authenticated HTTPS acceptance passed all six real Phi3 benchmark calls through the queue worker. A second owner could not list/read/stream/cancel/delete the run. Worker restart regained readiness and preserved the exact completed record. Both fixture accounts and their runs were removed; PVC/Secret identities were unchanged.
+
+Readiness clears prior process evidence before datastore startup, refreshes only after a successful Redis heartbeat with queue/subscriber/Mongo ready, rejects stale/future timestamps and dead processes, and cannot republish after shutdown. All 17 targeted tests and rendered-manifest checks pass; backend build/lint passed before image creation. The failure-exit fix is now deployed in this worker.
+
+This establishes the selected single-node worker execution path, not in-flight crash recovery, GPU measurement, cross-host failover, Redis rollback/restore, distributed project coordination or full platform completion. The setup script does not yet expose a benchmark flag; inherited overlay image defaults must be explicitly selected before applying to an existing pinned deployment.
+
+## Reproducible benchmark setup and preflight guards — 2026-12-09
+
+Added `--with-benchmark` and `npm run kind:up:benchmark`. The flag implies RAG/TLS, selects the benchmark overlay and waits for the worker rollout. Setup refuses to omit an existing benchmark-worker Deployment, refuses bridge replacement while the recovery timer/service is active, and verifies that the local backend image contains the worker and pod-local readiness entry points before Secret/bridge/workload changes.
+
+Four executable shell-preflight tests pass, covering worker omission, RAG/TLS implication and early image validation, active-timer refusal, and unsupported GitOps combinations. Six TLS/manifest contracts pass. The existing TLS guard test now stubs systemctl and the worker lookup so it remains independent of the real host timer. Shell syntax and whitespace checks pass.
+
+This validates setup logic and rendered contracts. The full setup command was not rerun against the live pinned cluster, so no new setup/upgrade acceptance or image migration is claimed. Existing worker execution/isolation acceptance remains recorded separately. Full host reboot, in-flight worker crash, remote failover and the broader platform roadmap remain open.
+
+## Kubernetes benchmark in-flight crash acceptance — 2026-12-09
+
+Extended the HTTPS benchmark verifier with an explicit `--crash` mode. It refuses existing queued/running benchmark work, identifies the exact single Ready worker/container, and injects SIGKILL only after the disposable run emits a call-start event. It immediately reads the owned Mongo record to require an uncertain persisted in-flight call, rather than inferring that the kill occurred at the intended point.
+
+Live acceptance passed from 14:57:49 to 14:59:13 UTC. The post-kill record showed call index 0 in flight, one call-start and zero completed calls. Normal lease/queue reconciliation reached `interrupted` with `BENCHMARK_INTERRUPTED`, without an additional call-start or completed result. The same pod's replacement container regained readiness and its restart count increased. Another worker rollout preserved the exact terminal record. Second-owner isolation passed; both exact fixture accounts and their run were removed. PVC/Secret identities remained unchanged.
+
+Syntax and whitespace checks pass. This closes the selected same-node Kubernetes uncertain-call crash acceptance cell. It does not prove provider-side computation stopped after client death, checkpoint-resume after a completed call, cross-host failover, Redis rollback/restore, GPU measurement or the broader platform roadmap.

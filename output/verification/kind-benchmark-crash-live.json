@@ -1,0 +1,42 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-09T14:57:49.160Z",
+  "checks": [
+    "Exact worker SIGKILL with persisted in-flight call; replacement becomes Ready; uncertain call interrupted without new call-start or completed result",
+    "Second owner cannot list, read, stream, cancel or delete the run",
+    "Worker restart reaches pod-local readiness and preserves exact canonical terminal record",
+    "Exact fixture runs/accounts removed; PVC/Secret identities preserved"
+  ],
+  "fixtures": [
+    {
+      "id": "6b196c6de1aa7a34beb43084",
+      "email": "kind-benchmark-5f85e4a913d8bf4c@example.invalid"
+    },
+    {
+      "id": "6b196c6de1aa7a34beb43089",
+      "email": "kind-benchmark-4648b8396988200a@example.invalid"
+    }
+  ],
+  "crash": {
+    "target": {
+      "name": "benchmark-worker-6877fbcb46-4wssh",
+      "uid": "c761381a-9fc5-4a3c-bab9-a1e4b44335b3",
+      "containerID": "containerd://24239e167fba5dedfe05fdd73781fb7976fc1759420944f58a5349e470ff4fc0",
+      "restartCount": 0
+    },
+    "afterKill": {
+      "id": "6b196c6ee1aa7a34beb4308d",
+      "status": "running",
+      "inFlight": 0,
+      "completedCalls": 0,
+      "startedCalls": 1
+    }
+  },
+  "run": {
+    "id": "6b196c6ee1aa7a34beb4308d",
+    "status": "interrupted",
+    "completedCalls": 0,
+    "passedCalls": 0
+  },
+  "finishedAt": "2026-12-09T14:59:13.802Z"
+}

@@ -15,6 +15,7 @@ with_datadog=0
 with_gitops=0
 with_local_tls=0
 with_rag=0
+with_benchmark=0
 while (( $# > 0 )); do
   case "$1" in
     --with-observability) with_observability=1 ;;
@@ -22,12 +23,13 @@ while (( $# > 0 )); do
     --with-gitops) with_gitops=1 ;;
     --with-local-tls) with_local_tls=1 ;;
     --with-rag) with_rag=1; with_local_tls=1 ;;
+    --with-benchmark) with_benchmark=1; with_rag=1; with_local_tls=1 ;;
     --help|-h)
-      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops] [--with-local-tls|--with-rag]"
+      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops] [--with-local-tls|--with-rag|--with-benchmark]"
       exit 0
       ;;
     *)
-      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops] [--with-local-tls|--with-rag]" >&2
+      echo "Usage: $0 [--with-observability|--with-datadog] [--with-gitops] [--with-local-tls|--with-rag|--with-benchmark]" >&2
       exit 2
       ;;
   esac
@@ -61,10 +63,21 @@ for command_name in curl docker kind kubectl node; do
   command -v "$command_name" >/dev/null || { echo "Missing required command: $command_name" >&2; exit 1; }
 done
 
+# Setup replaces the bridge; exclude the installed reconciler before mutations.
+if command -v systemctl >/dev/null && { systemctl --user is-active --quiet kfive-kind-ollama-reconcile.timer || systemctl --user is-active --quiet kfive-kind-ollama-reconcile.service; }; then
+  echo "Stop the KFive bridge recovery timer and service before setup; see docs/KUBERNETES.md." >&2
+  exit 1
+fi
+
 # Never apply an HTTP profile over a working secure browser deployment. Keep
 # this preflight ahead of bridge, image, Secret and workload mutations.
 kubectl() { command kubectl --context kind-kfive "$@"; }
 if kind get clusters | grep -Fxq "$cluster_name"; then
+  existing_benchmark=$(kubectl -n kfive get deployment benchmark-worker --ignore-not-found -o name)
+  if (( ! with_benchmark )) && [[ -n "$existing_benchmark" ]]; then
+    echo "Refusing to omit the existing benchmark worker. Use --with-benchmark or deliberately drain and remove it first." >&2
+    exit 1
+  fi
   existing_tls=$(kubectl -n kfive get secret kfive-local-tls --ignore-not-found -o jsonpath='{.type}')
   existing_origin=$(kubectl -n kfive get configmap kfive-config --ignore-not-found -o jsonpath='{.data.PUBLIC_BASE_URL}')
   existing_rag=$(kubectl -n kfive get configmap kfive-config --ignore-not-found -o jsonpath='{.data.RAG_BACKGROUND_INDEXING_ENABLED}')
@@ -88,6 +101,13 @@ fi
 if (( with_rag )); then
   curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags \
     | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{if(!JSON.parse(s).models?.some(m=>m.name==="all-minilm:22m"))throw Error("Install the local all-minilm:22m embedding model before enabling RAG.")})'
+fi
+
+if (( with_benchmark )); then
+  # Fail before Secret/bridge/workload changes if the local image predates readiness.
+  docker run --rm --pull never --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --entrypoint node kfive-ai-backend:latest \
+    -e 'const fs=require("fs");for(const name of ["benchmarkWorkerMain.js","workers/benchmarkHealth.js"])fs.accessSync("/app/backend/dist/"+name)'
 fi
 
 secret_dir=$(mktemp -d "${TMPDIR:-/tmp}/kfive-kind-secrets.XXXXXX")
@@ -225,6 +245,8 @@ if (( with_datadog )); then
 fi
 if (( with_gitops )); then
   scripts/kfive-argocd-bootstrap.sh
+elif (( with_benchmark )); then
+  kubectl apply -k k8s/local-benchmark
 elif (( with_rag )); then
   kubectl apply -k k8s/local-rag
 elif (( with_local_tls )); then
@@ -249,7 +271,9 @@ if (( ! with_gitops )); then
   kubectl -n kfive rollout restart deployment/backend >/dev/null
 fi
 
-for workload in statefulset/mongodb statefulset/redis statefulset/chromadb deployment/repository-importer deployment/backend deployment/frontend deployment/traefik; do
+workloads=(statefulset/mongodb statefulset/redis statefulset/chromadb deployment/repository-importer deployment/backend deployment/frontend deployment/traefik)
+if (( with_benchmark )); then workloads+=(deployment/benchmark-worker); fi
+for workload in "${workloads[@]}"; do
   kubectl -n kfive rollout status "$workload" --timeout=240s
 done
 

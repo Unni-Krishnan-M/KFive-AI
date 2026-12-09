@@ -1,0 +1,44 @@
+{
+  "status": "PASS",
+  "image": "kfive-ai-backend:benchmark-worker-20261208",
+  "digest": "sha256:5fcafba9ad947d9bccf1f10cfe36cbf4e1f511705dc6a99d970b542090a8b832",
+  "configDigest": "sha256:f1366729b5d77621a0c23d1187cfde2399e285ab9d28d9d1e2d4babf9fef55d3",
+  "startedAt": "2026-12-08T15:52:43.896Z",
+  "protectedBefore": {
+    "pvc": [
+      [
+        "backend-logs",
+        "0afa2a7e-efbf-4b38-ad03-5b162941db23"
+      ],
+      [
+        "backend-uploads",
+        "fc76e355-a73f-4b59-852a-0e0a0d23582a"
+      ],
+      [
+        "chromadb-data",
+        "15669acc-da15-444f-a3f8-163c7b33f4c6"
+      ],
+      [
+        "mongodb-data",
+        "8b7118aa-15fb-4d1d-b4ca-59e3ed3d6f7b"
+      ],
+      [
+        "redis-data",
+        "1e02c323-f984-43fe-9072-3d4e6960351f"
+      ]
+    ],
+    "secret": [
+      [
+        "kfive-local-tls",
+        "5a54dc48-2dd4-4942-a6e0-19c64c97da4e"
+      ],
+      [
+        "kfive-secrets",
+        "14fe2aa3-2bc2-4d9c-b40d-9afcd9da1c51"
+      ]
+    ]
+  },
+  "pod": "benchmark-worker-798f98ff8d-k94k8",
+  "reportedImageID": "sha256:f1366729b5d77621a0c23d1187cfde2399e285ab9d28d9d1e2d4babf9fef55d3",
+  "finishedAt": "2026-12-08T15:52:50.986Z"
+}

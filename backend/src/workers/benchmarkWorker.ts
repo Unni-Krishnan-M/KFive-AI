@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import mongoose from 'mongoose';
+import { BenchmarkHealth } from './benchmarkHealth';
 import { Job, Worker } from 'bullmq';
 import { RedisClientType } from 'redis';
 import { BenchmarkRunModel } from '@/models/BenchmarkRun';
@@ -73,7 +75,7 @@ export interface BenchmarkWorkerHandle {
   close(): Promise<void>;
 }
 
-export async function startBenchmarkWorker(): Promise<BenchmarkWorkerHandle> {
+export async function startBenchmarkWorker(health?: BenchmarkHealth): Promise<BenchmarkWorkerHandle> {
   const redis = getRedisClient(); const runtime = new BenchmarkWorkerRuntime(redis);
   const subscriber = redis.duplicate(); await subscriber.connect();
   await subscriber.subscribe(BENCHMARK_CANCEL_CHANNEL, (runId) => { if (objectId.test(runId)) runtime.cancel(runId); });
@@ -81,11 +83,14 @@ export async function startBenchmarkWorker(): Promise<BenchmarkWorkerHandle> {
     connection: getQueueConnection(), concurrency: 1, maxStalledCount: 0, lockDuration: 60_000,
   });
   await worker.waitUntilReady();
-  const heartbeat = async () => redis.set(BENCHMARK_WORKER_HEARTBEAT_KEY, String(Date.now()), { PX: 15_000 });
+  const heartbeat = async () => {
+    await redis.set(BENCHMARK_WORKER_HEARTBEAT_KEY, String(Date.now()), { PX: 15_000 });
+    if (worker.isRunning() && subscriber.isReady && mongoose.connection.readyState === 1) health?.ready();
+  };
   await heartbeat();
   const timer = setInterval(() => void heartbeat().catch(() => logger.error('Benchmark worker heartbeat failed')), 5_000); timer.unref();
   worker.on('failed', (job, error) => logger.error('Benchmark queue job failed', { runId: job?.data.runId, error: error.message }));
   return { worker, subscriber, close: async () => {
-    clearInterval(timer); runtime.stop(); await worker.close(); await subscriber.unsubscribe(BENCHMARK_CANCEL_CHANNEL); await subscriber.quit();
+    clearInterval(timer); health?.stop(); runtime.stop(); await worker.close(); await subscriber.unsubscribe(BENCHMARK_CANCEL_CHANNEL); await subscriber.quit();
   } };
 }

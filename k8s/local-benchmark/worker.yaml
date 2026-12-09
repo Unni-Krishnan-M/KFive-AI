@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: benchmark-worker
+  namespace: kfive
+  labels: &labels
+    app.kubernetes.io/name: benchmark-worker
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/part-of: kfive
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: benchmark-worker}}
+  template:
+    metadata: {labels: *labels}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: kfive-control-plane}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: benchmark-worker
+          image: kfive-ai-backend:latest
+          imagePullPolicy: IfNotPresent
+          command: [node, backend/dist/benchmarkWorkerMain.js]
+          envFrom:
+            - {configMapRef: {name: kfive-config}}
+          env:
+            - {name: KFIVE_PROCESS, value: benchmark-worker}
+            - {name: BENCHMARK_LOCAL_HEALTH, value: "true"}
+            - {name: LOG_FILE, value: ""}
+            - name: MONGODB_URL
+              valueFrom: {secretKeyRef: {name: kfive-secrets, key: MONGODB_URL}}
+            - name: REDIS_URL
+              valueFrom: {secretKeyRef: {name: kfive-secrets, key: REDIS_URL}}
+          readinessProbe:
+            exec: {command: [node, backend/dist/workers/benchmarkHealth.js]}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: ollama-socket, mountPath: /run/ollama-bridge, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 32Mi}}
+        - name: ollama-socket
+          hostPath: {path: /run/kfive-host-ollama, type: Directory}

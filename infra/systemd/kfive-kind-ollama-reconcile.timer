@@ -1,0 +1,12 @@
+# KFive managed bridge reconciliation unit
+[Unit]
+Description=Retry KFive kind Ollama bridge recovery after login or boot
+
+[Timer]
+OnStartupSec=45s
+OnUnitInactiveSec=60s
+AccuracySec=10s
+Unit=kfive-kind-ollama-reconcile.service
+
+[Install]
+WantedBy=timers.target

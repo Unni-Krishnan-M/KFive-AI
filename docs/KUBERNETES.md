@@ -103,6 +103,15 @@ The local-kind profile now uses a separate non-root importer pod with no secrets
 
 Run `npm run test:repository-importer-kubernetes` for contracts and `npm run kind:verify:repository-importer` for the opt-in real upload/network/outage/restart/cleanup acceptance. The latter scales only the importer and restarts the backend, creates seven temporary identities, and preflights every exact ID/email pair before deleting their reports and accounts. It checks Kubernetes PVC/Secret and existing Compose volume identities. See [the acceptance record](../output/verification/repository-importer-kubernetes-live.md), including the host's retained terminated-Pod-record limitation.
 
+For a TLS-enabled local cluster, pass its trusted certificate explicitly:
+
+```bash
+KFIVE_KIND_TLS_CERT_FILE=/absolute/path/to/tls.crt npm run kind:verify:repository-importer
+```
+
+This selects HTTPS with certificate and `kfive.local` hostname verification. It never falls back to HTTP after a TLS error. Without the variable, the verifier retains HTTP support for the base local overlay.
+
+
 ## Verified scope and limits
 
 On 2026-09-22, a clean cluster passed frontend and readiness routing, Socket.IO polling, authenticated registration/model discovery, real Phi3 chat streaming through host Ollama, bridge restart, MongoDB/backend restart, login with the same user id, and exact fixture cleanup. All six workloads were Ready and all five PVCs were Bound. See [the core live evidence](../output/verification/kind-core-live.md).
@@ -112,3 +121,23 @@ On 2026-09-24, the same authenticated core verifier passed in a clean Argo-manag
 The core acceptance initially lacked browser DNS. Later observability acceptances supplied a browser-only host resolver mapping and rendered the real Grafana route through Traefik, including backend-process MongoDB/Redis availability, independent MongoDB/Redis/ChromaDB reachability, and explicit CPU-only GPU-unavailable panels; this does not broaden the earlier authenticated application-core test or prove physical GPU access.
 
 Still missing: Code Runner and its worker, document/OCR processors, RAG/agent/workflow/benchmark/notebook workers, provider/worker probes, GPU scheduling/device mapping/DCGM acceptance, authentication-aware datastore checks, deep datastore and queue metrics, multi-replica coordination, TLS/domain automation, portable storage classes, backup/restore, production-durable remote log storage, operational paging/escalation, normal host-DNS browser setup, remote/multi-node CNI verification, and any remote-cluster acceptance. The local Loki slice proves search and pod-restart persistence only; kind/node/PV loss is not covered. The independent prober proves shallow reachability only. The Alertmanager slice proves authenticated local protocol delivery, not a real on-call receiver. The Datadog slice proves a secret-backed collector contract against a private receiver, not external SaaS acceptance or destination-constrained 443 egress. The Argo CD slice still lacks remote Git credentials, a remote or multi-node cluster, production TLS/SSO/RBAC, controller isolation, immutable application image digests, disaster recovery, and promotion/rollback policy. These gaps keep Kubernetes, observability, and GitOps Experimental.
+
+## Local Ollama bridge reconciliation
+
+`node scripts/reconcile-kind-ollama-bridge.cjs` inspects the existing local node/bridge; `--apply` repairs the supported empty root-owned post-reboot socket directory and starts an exited bridge. It checks container labels, non-root user, dropped capabilities, read-only filesystem, bind mounts, all overlapping directory consumers, node/host inode identity and marker identity. It never creates or replaces the cluster or bridge, and refuses unsafe or ambiguous state. A running healthy bridge is left running.
+
+Install the opt-in user timer with `python3 scripts/install-kind-ollama-timer.py --apply`. The installer validates units and refuses foreign unit files. This local profile requires UID 1000, `/usr/bin/node`, and the checkout at `~/Projects/KFive-AI`. The timer runs 45 seconds after user-manager startup and retries 60 seconds after each completed run; Docker and the existing kind node must be running. It verifies bridge health, not model inference or application readiness.
+
+Inspect with `systemctl --user status kfive-kind-ollama-reconcile.timer` and `journalctl --user -u kfive-kind-ollama-reconcile.service`. Disable before deliberately stopping/replacing the bridge or running cluster setup/teardown: `systemctl --user disable --now kfive-kind-ollama-reconcile.timer`, then `systemctl --user stop kfive-kind-ollama-reconcile.service`. Re-enable after maintenance with `systemctl --user enable --now kfive-kind-ollama-reconcile.timer`.
+
+User lingering is currently disabled, so this installation provides recovery while the user service manager runs, including after login. Pre-login host-boot recovery and a full host-reboot acceptance drill remain unverified. No host reboot is initiated by the installer.
+
+## Experimental local benchmark worker
+
+`k8s/local-benchmark` layers a separate single-replica benchmark worker on the local RAG/TLS topology. The worker uses the backend image and `benchmarkWorkerMain.js`, with no HTTP Service, API signing secrets, uploads/logs PVCs or importer socket. It has only MongoDB/Redis credentials, bounded temporary storage, a read-only Ollama socket, and explicit datastore network policies; DNS uses the existing base policy.
+
+Set an imported, verified backend image containing `workers/benchmarkHealth.js` before deployment. Do not apply an unmodified full overlay to an existing deployment with pinned images: its inherited `latest` defaults can replace those images. The guarded rollout evidence records the selected image and independently creates only the worker and its policies after asserting their absence. Use `npm run kind:up:benchmark` (or `scripts/kfive-kind-up.sh --with-benchmark`) for setup. This implies RAG and TLS, requires their existing TLS identity/model prerequisites, checks the local backend image for the worker/probe entry points, and waits for benchmark-worker readiness. Omitting the flag while a benchmark-worker Deployment exists is rejected before changes. Setup also refuses an active bridge recovery timer/service; follow the maintenance disable instructions above.
+
+`BENCHMARK_LOCAL_HEALTH=true` enables pod-local readiness. Startup clears the prior marker before datastore connection; successful Redis heartbeat publication refreshes it only while the queue worker, cancellation subscriber and Mongo connection are ready. The probe rejects stale/future timestamps or dead processes; shutdown removes the marker and prevents late refreshes. This checks worker infrastructure, not provider availability or successful model execution. No liveness probe restarts workers merely because a shared datastore is down.
+
+Run `node scripts/benchmark-kubernetes.test.cjs` for rendered-manifest contracts. Run `KFIVE_KIND_TLS_CERT_FILE=/path/to/tls.crt node scripts/verify-kind-benchmark-live.cjs --allow-live-test` for the opt-in HTTPS execution/isolation/restart/cleanup acceptance. It creates two temporary users, runs six Phi3 calls and restarts only the worker. Cross-host failover, GPU measurement and multi-worker readiness remain separate gates. Add `--crash` to the verifier for a separately reported in-flight crash drill: it refuses existing active benchmark runs, targets the exact container ID after the fixture call-start event, requires a persisted in-flight checkpoint after SIGKILL, and checks terminal interruption without a new call-start or completed result. The replacement must regain readiness; another worker restart must preserve the exact terminal record. This does not measure whether the provider continued computing after the client died.

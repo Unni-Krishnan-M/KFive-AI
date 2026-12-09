@@ -1,0 +1,40 @@
+{
+  "boundary": {
+    "importerUid": "c950b1fc-bfed-4db0-8361-eb131abf3385",
+    "node": "kfive-control-plane",
+    "podPidsMax": 256,
+    "uid": 10001,
+    "gid": 10002,
+    "socket": true,
+    "socketUid": 10001,
+    "socketGid": 10002,
+    "mode": 432,
+    "memory": "536870912",
+    "swap": "0",
+    "cpu": "100000 100000",
+    "token": false,
+    "zeroCore": true
+  },
+  "network": {
+    "datastoreDenials": 9,
+    "dnsTcpDenied": true,
+    "positiveControls": 4
+  },
+  "concurrentImports": 2,
+  "workerSamples": {
+    "peak": 2,
+    "samples": 1551
+  },
+  "hostileRejections": 3,
+  "ownerIsolation": true,
+  "unavailableReadAndRecovery": true,
+  "backendRestartPersistence": true,
+  "cleanup": "seven exact identities and their reports",
+  "protectedObjectsUnchanged": true,
+  "composeVolumesUnchanged": true,
+  "status": "PASS",
+  "verifiedDate": "2026-12-08",
+  "origin": "https://kfive.local:8088",
+  "tls": "CA and kfive.local hostname verified",
+  "image": "kfive-ai-backend:security-20261201"
+}

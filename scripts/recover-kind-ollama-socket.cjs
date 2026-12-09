@@ -12,7 +12,7 @@ const BRIDGE = 'kfive-kind-ollama-bridge';
 const overlaps = (source) => source === DIRECTORY || source.startsWith(`${DIRECTORY}/`)
   || DIRECTORY.startsWith(`${source.replace(/\/$/, '')}/`);
 
-function validateConsumers(containers) {
+function validateConsumers(containers, allowRunningBridge = false) {
   const node = containers.find((c) => c.Name === `/${NODE}`);
   assert.ok(node, 'owned node must exist');
   assert.equal(node.Config.Labels['io.x-k8s.kind.cluster'], 'kfive');
@@ -28,7 +28,7 @@ function validateConsumers(containers) {
       assert.equal(container.Name, `/${BRIDGE}`, 'unexpected socket directory consumer');
       assert.equal(container.Config.Labels['com.kfive.kind.cluster'], 'kfive');
       assert.equal(container.Config.Labels['com.kfive.role'], 'ollama-bridge');
-      assert.equal(container.State.Status, 'exited', 'bridge must be stopped before recovery');
+      assert.ok(container.State.Status === 'exited' || (allowRunningBridge && container.State.Status === 'running'), 'bridge must be stopped before recovery');
       assert.deepEqual([mount.Source, mount.Destination, mount.RW], [DIRECTORY, '/run/ollama-bridge', true]);
     }
   }
@@ -83,4 +83,4 @@ if (require.main === module) {
   assert.ok(args.length === 0 || (args.length === 1 && args[0] === '--apply'), 'Usage: recover-kind-ollama-socket.cjs [--apply]');
   console.log(JSON.stringify(recover(args[0] === '--apply'), null, 2));
 }
-module.exports = { validateConsumers };
+module.exports = { validateConsumers, recover };

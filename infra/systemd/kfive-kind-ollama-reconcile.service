@@ -1,0 +1,11 @@
+# KFive managed bridge reconciliation unit
+[Unit]
+Description=Reconcile the existing owned KFive kind Ollama bridge
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projects/KFive-AI
+ExecStart=/usr/bin/node %h/Projects/KFive-AI/scripts/reconcile-kind-ollama-bridge.cjs --apply
+TimeoutStartSec=180
+Environment=PATH=/usr/bin:/bin
+NoNewPrivileges=true

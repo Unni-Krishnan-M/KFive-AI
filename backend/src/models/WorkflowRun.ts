@@ -1,6 +1,9 @@
 import { Schema, model } from 'mongoose';
 import { WORKFLOW_SCHEMA_VERSION, isExactWorkflowDefinition, workflowDefinitionSchema } from './Workflow';
 
+export const WORKFLOW_RUN_MAX_PER_OWNER = 500;
+export const WORKFLOW_RUN_QUOTA_INDEX_NAME = 'workflow_run_owner_quota_slot_unique_v1';
+
 export type WorkflowRunStatus =
   | 'queued' | 'running' | 'cancel-requested' | 'succeeded' | 'failed'
   | 'cancelled' | 'timed_out' | 'output_limit' | 'interrupted';
@@ -31,6 +34,8 @@ const timelineSchema = new Schema({
 }, { _id: false, strict: 'throw' });
 
 const workflowRunSchema = new Schema({
+  quotaSlot: { type: Number, min: 0, max: WORKFLOW_RUN_MAX_PER_OWNER - 1, immutable: true, select: false,
+    validate: { validator: (value: number | undefined) => value === undefined || Number.isInteger(value), message: 'Invalid workflow run quota slot' } },
   ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true, index: true },
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', immutable: true, index: true },
   workflowId: { type: Schema.Types.ObjectId, ref: 'Workflow', required: true, immutable: true, index: true },
@@ -77,6 +82,8 @@ const workflowRunSchema = new Schema({
   completedAt: { type: Date },
 }, { timestamps: true, strict: 'throw' });
 
+workflowRunSchema.index({ ownerId: 1, quotaSlot: 1 }, { name: WORKFLOW_RUN_QUOTA_INDEX_NAME, unique: true,
+  partialFilterExpression: { quotaSlot: { $type: 'number' } } });
 workflowRunSchema.index({ ownerId: 1, projectId: 1, createdAt: -1 });
 workflowRunSchema.index({ ownerId: 1, workflowId: 1, createdAt: -1 });
 workflowRunSchema.index({ status: 1, updatedAt: 1 });

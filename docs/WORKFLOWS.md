@@ -58,13 +58,13 @@ Adding any of those capabilities requires a separately designed and reviewed ver
 - The template must contain `{{input}}` exactly once; after substitution, the rendered user prompt is limited to 32 KiB.
 - Persisted output is limited to 256 KiB. Output beyond the bound is not retained as a successful result.
 - A run uses the validated `AI_TIMEOUT_MS` provider deadline (30 seconds by default).
-- Each owner may store at most 100 workflow definitions. The backend enforces this with a count-then-create sequence rather than an atomic database quota, so concurrent requests or replicas can exceed it.
-- Each owner may retain at most 500 workflow runs. The current count-then-create check is process-local and non-atomic across replicas.
+- Each owner may store at most 100 workflow definitions. The current source enforces admission with private immutable slots and a unique owner/slot Mongo index. The definition and slot share one atomic insert; only slot collisions are retried. Existing un-slotted definitions reserve capacity without being rewritten. This guarantee requires draining all old writers and installing the index before rollout; the deployed images have not yet received this change.
+- Each owner may retain at most 500 workflow runs. The current source enforces this with a separate unique owner/slot Mongo index and atomic run/slot insertion. Existing history reserves capacity without rewriting snapshots. This requires the stopped-old-writer rollout gate below and is not yet deployed.
 - History is exposed in pages of at most 50 summaries and at most ten pages.
 - Each run retains at most 50 lifecycle timeline events.
 - Execution coordination permits one process-local active workflow run per owner. It is not a distributed lease.
 
-Cancellation, concurrency, definition/run retention, and active-run ownership therefore assume a single backend process. Multiple replicas can exceed the owner definition or run limits and owner concurrency limit, and a different process cannot directly abort a provider request owned by another process. Workflow and Agent execution leases are separate process-local controls; they do not form a shared AI/GPU concurrency limit or durable GPU job queue. Startup and periodic stale-run recovery mark orphaned active records `interrupted`; they do not resume provider work. Distributed leases, atomic retention quotas, durable work dispatch, cross-process cancellation, and restart-safe resumption remain future work.
+Cancellation, execution concurrency and active-run ownership still assume a single backend process. Multiple replicas can exceed the owner execution concurrency limit, and a different process cannot directly abort a provider request owned by another process. Workflow and Agent execution leases are separate process-local controls; they do not form a shared AI/GPU concurrency limit or durable GPU job queue. Startup and periodic stale-run recovery mark orphaned active records `interrupted`; they do not resume provider work. Distributed leases, durable work dispatch, cross-process cancellation, and restart-safe resumption remain future work.
 
 ## Privacy
 
@@ -82,3 +82,31 @@ The local workspace critical path has passed browser definition management, auth
 - 18 focused frontend Workflow/model/transport/Nginx tests pass.
 - Frontend and backend production builds pass.
 - The deployed production browser passed success, durable cancellation readiness, cancellation reconciliation, cleanup, and restart persistence on 2026-09-21.
+
+
+## Definition quota rollout
+
+Before deploying the new writer, stop and drain every API or script that can create workflow definitions, including older replicas. Take the normal Mongo backup and inspect the intended database through the approved environment:
+
+```sh
+node scripts/migrations/20261210-workflow-quota-index.cjs
+node scripts/migrations/20261210-workflow-quota-index.cjs --apply
+```
+
+Inspection is read-only and exits nonzero if the exact enforcing index is absent. Application creates only the additive unique partial index; it does not rewrite or delete workflows. Repeat inspection must report `valid:true`. Existing definitions count toward the 100-definition limit across all projects; owners already at or above the limit retain their data but cannot add definitions. A missing or incompatible index makes new admissions unavailable. Retain the index and private fields on rollback; resuming old writers removes the concurrency guarantee, so keep creation stopped until all writers again use the enforcing implementation. Never use `syncIndexes` or drop unrelated indexes as part of this migration.
+
+The source implementation passed 44 focused Workflow tests and isolated real-Mongo acceptance: eight independent repository processes competing for four remaining slots admitted exactly four definitions and rejected 28 attempts. Legacy records were unchanged; deletion freed capacity, a second owner had independent capacity, and Mongo restart preserved enforcement. See [quota evidence](../output/verification/workflow-quota-live.json). Run `node scripts/verify-workflow-quota-live.cjs --allow-live-test` after building the backend to reproduce with the local Mongo Docker image. Authenticated API acceptance also passes real registration/token middleware, concurrent 99-to-100 admission, quota error responses, second-owner read/delete/list isolation, private slot omission, exact definition persistence through API restart, and deletion/reuse. The launcher uses the compiled production app and isolated Mongo without provider calls, queue workers or background execution; it is not whole-server startup acceptance. The coordinated live deployment gate remains outstanding. This quota does not supply distributed execution leases or atomic run-history retention.
+
+
+## Run retention quota rollout
+
+The 500-run quota has its own additive index migration. Stop all older writers before deploying new run creation code, take a backup, and run inspection/application against the intended Mongo database:
+
+```sh
+node scripts/migrations/20261210-workflow-run-quota-index.cjs
+node scripts/migrations/20261210-workflow-run-quota-index.cjs --apply
+```
+
+Repeat inspection must report `valid:true`. No run snapshots or histories are rewritten or deleted; existing owners at or above 500 retain their records and cannot add runs. The index must remain on rollback, and legacy writers must remain stopped to retain the guarantee. All statuses, projects and workflow definitions share the owner retention quota. Only successful terminal-run deletion releases its capacity; cancellation or status changes alone do not. Missing/incompatible indexes make admission unavailable. Atomic quota rejection releases the service's local execution lease, retains its quota error classification, and makes no provider call. The SSE execution route has already opened its response when execution admission occurs, so late quota rejection is an SSE error rather than a new HTTP status.
+
+Verification passes 56 focused Workflow tests, build/lint, and isolated real Mongo acceptance with eight independent production-repository processes: 496 legacy snapshots left four slots, exactly four requests succeeded and 28 were rejected. Active-run deletion was refused, terminal deletion released a slot, another owner retained independent capacity, and Mongo restart preserved enforcement. See [run quota evidence](../output/verification/workflow-run-quota-live.json). Reproduce with `node scripts/verify-workflow-run-quota-live.cjs --allow-live-test` after building the backend. Authenticated full-quota run-route acceptance also passes: repeated SSE quota errors with lease release, second-owner rejection, private-slot omission, 50-entry pagination with total 500, active deletion refusal, exact detail across API restart, and terminal API deletion followed by repository refill. Successful provider execution and whole-server startup are outside this fixture. Coordinated live rollout remains pending; these quotas do not make execution coordination distributed.

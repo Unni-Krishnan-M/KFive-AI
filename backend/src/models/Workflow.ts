@@ -1,5 +1,8 @@
 import { Schema, model } from 'mongoose';
 
+export const WORKFLOW_MAX_PER_OWNER = 100;
+export const WORKFLOW_QUOTA_INDEX_NAME = 'workflow_owner_quota_slot_unique_v1';
+
 export const WORKFLOW_SCHEMA_VERSION = 1 as const;
 export const WORKFLOW_TEMPLATE_TOKEN = '{{input}}';
 export const WORKFLOW_DEFINITION_LIMITS = Object.freeze({
@@ -133,6 +136,8 @@ export const workflowDefinitionSchema = new Schema({
 }, { _id: false, strict: 'throw' });
 
 const workflowSchema = new Schema({
+  quotaSlot: { type: Number, min: 0, max: WORKFLOW_MAX_PER_OWNER - 1, immutable: true, select: false,
+    validate: { validator: (value: number | undefined) => value === undefined || Number.isInteger(value), message: 'Invalid workflow quota slot' } },
   ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true, index: true },
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', immutable: true, index: true },
   name: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
@@ -146,6 +151,8 @@ const workflowSchema = new Schema({
   },
 }, { timestamps: true, strict: 'throw' });
 
+workflowSchema.index({ ownerId: 1, quotaSlot: 1 }, { name: WORKFLOW_QUOTA_INDEX_NAME, unique: true,
+  partialFilterExpression: { quotaSlot: { $type: 'number' } } });
 workflowSchema.index({ ownerId: 1, updatedAt: -1 });
 workflowSchema.index({ ownerId: 1, projectId: 1, updatedAt: -1 });
 workflowSchema.pre('validate', function validateExactDefinition() {

@@ -1,0 +1,7 @@
+## Workflow quota image and rollout preflight — 2026-12-11
+
+Built backend image `kfive-ai-backend:workflow-quota-20261211`: platform manifest `sha256:dc51514763e317ff5688f1f0a2d2b6fda4692e47ca2f7846828732e788e806b6`, config `sha256:c6681973d761e5d7d2196890e8cdc1ac6cf22c054463f1839e934262645b0c7f`. All 716 backend tests across 90 suites pass with required socket/process permissions. The first sandboxed run failed 34 tests due to socket/isolation restrictions; the permitted rerun passed completely.
+
+Read-only live preflight found both Workflow collections empty, their quota indexes absent, and no active work in checked Workflow/Agent/Benchmark/Notebook/Code/RAG collections. Existing backend remains Ready on security-20261201. Prepared `scripts/rollout-kind-workflow-quota.cjs` to verify imported platform identity, stop and drain the old backend, save a private Mongo backup, apply both additive indexes, verify unchanged Workflow hashes, restore one new backend replica, and check runtime plus PVC/Secret/Deployment identities. The rollout script has not been applied; its successful live execution is not claimed.
+
+The build's full installed dependency graph reported 37 advisories: 1 low, 32 moderate, 2 high and 2 critical. Production-backend audit is still pending to determine runtime impact before deployment. No image import, database migration, backup or workload change has occurred. The full roadmap remains active. Preflight evidence: `output/verification/workflow-rollout-preflight-20261211.json`.

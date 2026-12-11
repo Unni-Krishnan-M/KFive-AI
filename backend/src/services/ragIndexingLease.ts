@@ -23,7 +23,7 @@ export class RagIndexingLease {
       status: 'indexing', 'indexingLease.token': token,
       'indexingLease.attempt': { $add: [{ $ifNull: ['$indexingLease.attempt', 0] }, 1] },
       'indexingLease.expiresAt': { $add: ['$$NOW', this.ttlMs] }, updatedAt: '$$NOW',
-    } }], { new: true }).select('+contentSnapshot +indexingLease').lean<{
+    } }], { returnDocument: 'after', updatePipeline: true }).select('+contentSnapshot +indexingLease').lean<{
       contentSnapshot: string; indexingLease: { attempt: number };
     }>();
     return record ? { sourceId, token, attempt: record.indexingLease.attempt, content: record.contentSnapshot } : undefined;
@@ -39,7 +39,7 @@ export class RagIndexingLease {
   async renew(claim: RagIndexingClaim): Promise<boolean> {
     const result = await RagSourceModel.updateOne(this.ownershipFilter(claim), [
       { $set: { 'indexingLease.expiresAt': { $add: ['$$NOW', this.ttlMs] }, updatedAt: '$$NOW' } },
-    ]);
+    ], { updatePipeline: true });
     return result.matchedCount === 1;
   }
 

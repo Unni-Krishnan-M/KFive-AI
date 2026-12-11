@@ -1,6 +1,6 @@
 import { WorkflowDefinition, WORKFLOW_TEMPLATE_TOKEN } from '@/models/Workflow';
 import { getEnvironment } from '@/config/environment';
-import { WorkflowRunModel, WorkflowRunStatus, WorkflowRunTimelineType } from '@/models/WorkflowRun';
+import { WorkflowRunModel, WORKFLOW_RUN_MAX_PER_OWNER, WORKFLOW_RUN_QUOTA_INDEX_NAME, WorkflowRunStatus, WorkflowRunTimelineType } from '@/models/WorkflowRun';
 import { AiProviderClient, AiStreamEvent, AiUsage } from '@/services/ai/types';
 import { AiProviderError } from '@/services/ai/errors';
 import { getAiProvider } from '@/services/aiProvider';
@@ -13,7 +13,7 @@ export const WORKFLOW_RUN_LIMITS = Object.freeze({
   renderedPromptBytes: 32 * 1024,
   outputBytes: 256 * 1024,
   list: 50,
-  ownerRetention: 500,
+  ownerRetention: WORKFLOW_RUN_MAX_PER_OWNER,
   ownerConcurrency: 1,
 });
 
@@ -95,7 +95,34 @@ export interface WorkflowRunRepository {
 }
 
 export const mongooseWorkflowRunRepository: WorkflowRunRepository = {
-  async create(value) { return WorkflowRunModel.create(value) as unknown as Promise<WorkflowRunRecord>; },
+  async create(value) {
+    // Admission and persistence share one atomic insert; there is no separate
+    // reservation to leak if the process exits. Drain all legacy writers first.
+    await WorkflowRunModel.init();
+    const indexes = await WorkflowRunModel.collection.indexes();
+    const index = indexes.find(item => item.name === WORKFLOW_RUN_QUOTA_INDEX_NAME);
+    if (!index?.unique || index.key.ownerId !== 1 || index.key.quotaSlot !== 1
+      || Object.keys(index.key).length !== 2
+      || JSON.stringify(index.partialFilterExpression) !== JSON.stringify({ quotaSlot: { $type: 'number' } })) {
+      throw new Error('Workflow run quota index is unavailable');
+    }
+    const legacy = await WorkflowRunModel.find({ ownerId: value.ownerId, quotaSlot: { $exists: false } })
+      .select({ _id: 1 }).limit(WORKFLOW_RUN_MAX_PER_OWNER).lean();
+    const occupied = await WorkflowRunModel.find({ ownerId: value.ownerId, quotaSlot: { $exists: true } })
+      .select({ _id: 0, quotaSlot: 1 }).limit(WORKFLOW_RUN_MAX_PER_OWNER).lean();
+    const used = new Set(occupied.map(row => row.quotaSlot));
+    for (let slot = legacy.length; slot < WORKFLOW_RUN_MAX_PER_OWNER; slot++) {
+      if (used.has(slot)) continue;
+      try {
+        return await WorkflowRunModel.create({ ...value, quotaSlot: slot }) as unknown as WorkflowRunRecord;
+      } catch (error) {
+        const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
+        const key = duplicate?.keyPattern;
+        if (duplicate?.code !== 11000 || key?.ownerId !== 1 || key?.quotaSlot !== 1 || Object.keys(key).length !== 2) throw error;
+      }
+    }
+    throw new WorkflowRunError('The saved workflow run limit has been reached.', 'WORKFLOW_RUN_LIMIT_REACHED', 409);
+  },
   async list(ownerId, workflowId, offset, limit) {
     return WorkflowRunModel.find({ ownerId, workflowId }).sort({ createdAt: -1, _id: -1 })
       .skip(offset).limit(limit).lean() as unknown as Promise<WorkflowRunRecord[]>;
@@ -353,9 +380,10 @@ export class WorkflowRunService {
         input: prepared.input, status: 'queued', output: '', outputBytes: 0, outputTruncated: false,
         timeline: [{ sequence: 1, type: 'created', timestamp: queuedAt }], queuedAt,
       });
-    } catch {
+    } catch (error) {
       this.activeByOwner.delete(prepared.ownerId);
       releaseWorkflowExecutionLease(prepared.ownerId, workflowId);
+      if (error instanceof WorkflowRunError && error.code === 'WORKFLOW_RUN_LIMIT_REACHED') throw error;
       throw new WorkflowRunError('Workflow run storage is unavailable.', 'WORKFLOW_RUN_STORAGE_UNAVAILABLE', 503);
     }
 

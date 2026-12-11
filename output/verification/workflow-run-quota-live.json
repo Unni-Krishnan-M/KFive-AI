@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-11T04:00:48.825Z",
+  "checks": [
+    "Missing index fails closed; read-only inspection and idempotent additive index migration preserve 496 legacy run snapshots across project/global scopes",
+    "Eight independent production-repository processes: exactly four admissions and 28 quota rejections; active deletion refused without freeing capacity; terminal deletion releases one slot; another owner has independent capacity",
+    "Mongo restart preserves the enforcing index and full-owner rejection",
+    "Authenticated compiled production run routes: full-owner SSE error and repeated lease release, missing auth 401, second-owner list/read/delete/create 404, 50-record page/500 total, private slot omission, active deletion 409, exact detail across API restart, terminal API deletion and repository refill; 499 retained legacy snapshots unchanged; no successful provider execution tested",
+    "Exact fixture container/network removed; Docker volume inventory preserved"
+  ],
+  "mongoImage": "sha256:c53852c00c23ca9f23fc39690350ffa9a80e3642fe8f96879726d8da0abe80a7",
+  "finishedAt": "2026-12-11T04:00:57.629Z"
+}

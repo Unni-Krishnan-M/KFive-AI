@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-10T06:13:26.509Z",
+  "topology": "isolated MongoDB 7 and Chroma 0.4.24; synthetic embeddings; no application datastore access",
+  "checks": [
+    "Production cleanup with real Mongo registry/source lookups preserves all 101 vectors before enrollment",
+    "101 real vectors span two metadata pages; inspection and missing index/attestation, namespace mismatch, surviving source, changed scope and mixed-owner refusal create no registrations",
+    "Enrollment and repeat application leave exactly one correctly bound registration, preserving all 101 documents, embeddings and metadata and the owner record",
+    "After enrollment, production cleanup deletes exactly 100 orphan vectors while preserving the published source vector, foreign-owner and malformed vectors, unregistered control collection and source/registry records",
+    "Recurring production cleanup removes the later-deleted source vector and a subsequent late orphan write, preserving both protected vectors and the unregistered control",
+    "Exact labeled fixture containers/network removed; Docker volume inventory preserved"
+  ],
+  "images": {
+    "mongo": "sha256:c53852c00c23ca9f23fc39690350ffa9a80e3642fe8f96879726d8da0abe80a7",
+    "chroma": "sha256:8173dd30e370f67a859297a9d2bca138ec527bc9c5a08582fb6951341716f313"
+  },
+  "finishedAt": "2026-12-10T06:13:29.151Z"
+}

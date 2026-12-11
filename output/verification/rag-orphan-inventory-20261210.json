@@ -1,0 +1,14 @@
+{
+  "at": "2026-12-10T05:59:30.776Z",
+  "inventory": "rag-orphan-collections-v1",
+  "readOnly": true,
+  "database": "kfive_ai",
+  "namespaceId": "e8a66fb3f7eb5f68b5df51a492e3ed2d99fe00c8df8a6244ba3cbf7736bea423",
+  "offset": 0,
+  "inspected": 0,
+  "unrelated": 0,
+  "rows": [],
+  "nextOffset": null,
+  "paginationLimitReached": false,
+  "authorizesEnrollmentOrDeletion": false
+}

@@ -1,5 +1,76 @@
 # KFive AI Status
 
+## Workflow quota image and rollout preflight — 2026-12-11
+
+Built backend image `kfive-ai-backend:workflow-quota-20261211`: platform manifest `sha256:dc51514763e317ff5688f1f0a2d2b6fda4692e47ca2f7846828732e788e806b6`, config `sha256:c6681973d761e5d7d2196890e8cdc1ac6cf22c054463f1839e934262645b0c7f`. All 716 backend tests across 90 suites pass with required socket/process permissions. The first sandboxed run failed 34 tests due to socket/isolation restrictions; the permitted rerun passed completely.
+
+Read-only live preflight found both Workflow collections empty, their quota indexes absent, and no active work in checked Workflow/Agent/Benchmark/Notebook/Code/RAG collections. Existing backend remains Ready on security-20261201. Prepared `scripts/rollout-kind-workflow-quota.cjs` to verify imported platform identity, stop and drain the old backend, save a private Mongo backup, apply both additive indexes, verify unchanged Workflow hashes, restore one new backend replica, and check runtime plus PVC/Secret/Deployment identities. The rollout script has not been applied; its successful live execution is not claimed.
+
+The build's full installed dependency graph reported 37 advisories: 1 low, 32 moderate, 2 high and 2 critical. Production-backend audit is still pending to determine runtime impact before deployment. No image import, database migration, backup or workload change has occurred. The full roadmap remains active. Preflight evidence: `output/verification/workflow-rollout-preflight-20261211.json`.
+
+## Workflow run quota authenticated SSE acceptance — 2026-12-11
+
+The isolated real-Mongo verifier now exercises the compiled production Workflow run routes with registered users and signed access tokens. A full 500-run owner receives exactly one SSE error event with WORKFLOW_RUN_LIMIT_REACHED; repeated attempts confirm local lease release. Missing auth returns 401, second-owner list/read/delete/create attempts return 404, and active-run deletion returns 409 without freeing capacity. History lists 50 entries with total 500 and omits private slots. API restart preserves exact terminal detail and quota enforcement. Terminal API deletion frees capacity, which is refilled through the production repository without provider execution; all 499 remaining legacy snapshots stay unchanged.
+
+The extended run-quota acceptance passed at 04:00:48–04:00:57 UTC. The definition-quota regression also passed at 04:01:03–04:01:11 after the shared harness gained SSE handling. Both retained the independent eight-process admission, Mongo restart and fixture/volume-preservation checks. Backend build, syntax and whitespace checks pass. This verifies full-quota route behavior and terminal deletion, not successful provider execution, whole-server startup, or distributed execution coordination.
+
+No application deployment or datastore was modified. Coordinated rollout of both enforcing indexes and new writers remains pending. Repository and Obsidian checkpoints record this boundary; the full master-platform goal remains active. Evidence: `output/verification/workflow-run-quota-live.json` and `output/verification/workflow-quota-live.json`.
+
+## Atomic Workflow run retention quota — 2026-12-10
+
+Added a private immutable run quota slot and separate unique owner/slot index, enforcing the 500-run retention limit at atomic insertion. Existing history reserves capacity without rewriting snapshots; only slot collisions retry. Added inspect/apply additive migration and a mandatory stopped-old-writer rollout procedure. Service handling preserves WORKFLOW_RUN_LIMIT_REACHED after a raced admission and releases the local execution lease without selecting/calling a provider.
+
+All 56 focused Workflow tests, backend build/lint, syntax and whitespace checks pass. Real isolated Mongo acceptance with eight independent production-repository processes admitted exactly four runs into an owner with 496 legacy snapshots and rejected 28 requests. Active deletion could not free capacity; terminal deletion/reuse, independent owner capacity, unchanged legacy records and Mongo restart enforcement passed. Exact labeled fixtures were removed and Docker volume inventory was preserved.
+
+No application deployment or datastore was changed. Authenticated run-route acceptance and coordinated rollout remain pending; execution leases/cancellation are still process-local. The master-platform goal remains active. Evidence: `output/verification/workflow-run-quota-live.json`; rollout: `docs/WORKFLOWS.md`.
+
+## Workflow quota authenticated API acceptance — 2026-12-10
+
+Extended isolated quota acceptance to the compiled production application with real registration, signed access tokens, authentication middleware and Workflow routes/services. At 99 definitions, four concurrent HTTP creates yielded exactly one 201 and three 409 responses with WORKFLOW_LIMIT_REACHED. Missing authentication returned 401; a second owner could neither read nor delete the first owner's definition, had an empty separate list and independent capacity. Private quota slots were absent from public create/list responses. API restart preserved the exact public definition and full-owner rejection; deletion released capacity for one replacement. All 99 legacy fixtures remained unchanged.
+
+The full real-Mongo run passed at 06:19:58–06:20:02 UTC, including the prior eight-process admission and Mongo restart checks. The initial API test used the wrong error-envelope path; correcting the assertion to error.code resolved that verifier failure without an application change. Fixture cleanup and Docker volume preservation passed. The launcher starts production middleware/routes against isolated Mongo, without provider calls, queues or background execution, so this is definition API acceptance rather than whole-server/runtime acceptance.
+
+No deployed image/database was modified. Coordinated rollout must still stop old writers and install/verify the index. Run retention and execution coordination remain separate open work. Evidence: `output/verification/workflow-quota-live.json`; repeat with `node scripts/verify-workflow-quota-live.cjs --allow-live-test`.
+
+## Atomic Workflow definition quota — 2026-12-10
+
+Replaced the production repository's unprotected workflow-definition insert with private immutable quota slots and an exact unique owner/slot index precondition. Legacy definitions reserve capacity without modification; slot and definition insert atomically, only slot collisions retry, and deletion releases capacity. Added an inspect/apply additive index migration and documented the mandatory stopped-old-writer deployment gate. The service count remains an early rejection only; the repository now provides concurrency enforcement.
+
+All 44 focused Workflow model/service/run/route/quota tests, backend build and lint pass. Isolated real-Mongo acceptance passed eight independent production-repository processes contending for four slots: exactly four admissions and 28 rejections, unchanged 96 legacy definitions, independent owner capacity, deletion/reuse and restart enforcement. Exact fixture container/network cleanup and Docker volume preservation passed.
+
+No deployed application database or image was changed. Authenticated API acceptance and coordinated rollout remain pending. The 500-run retention limit and execution coordination are still non-atomic/process-local; the broader master-platform goal remains active. Evidence: `output/verification/workflow-quota-live.json` and `docs/WORKFLOWS.md`.
+
+## Historical RAG enrollment-to-cleanup acceptance — 2026-12-10
+
+Extended the isolated enrollment verifier to use the freshly built production RagVectorCleanup with its real Mongo registry/source lookups. Before enrollment, all 101 orphan vectors remained untouched. After reviewed enrollment, cleanup removed exactly 100 orphan vectors while preserving a published source vector, foreign-owner and malformed vectors, an unregistered control collection, and source/registry records. Later source deletion and a late orphan write were both reconciled by repeated sweeps without disturbing the protected vectors or control collection.
+
+The real MongoDB 7 / Chroma 0.4.24 acceptance passed at 06:13:26–06:13:29 UTC. Backend build, verifier syntax and whitespace checks pass. Exact labeled fixture containers/network were removed and Docker volume inventory was preserved. Only isolated synthetic fixtures were changed; application datastores were not accessed. This closes the selected enrollment-to-cleanup integration gap, not production historical reconciliation, distributed maintenance locking, Kubernetes cleanup deployment or the broader roadmap.
+
+Evidence: `output/verification/rag-orphan-enrollment-live.json`; command: `node scripts/verify-rag-orphan-enrollment-live.cjs --allow-live-test`.
+
+## Historical RAG orphan enrollment: isolated live acceptance — 2026-12-10
+
+The reviewed enrollment migration passed isolated real MongoDB 7 / Chroma 0.4.24 acceptance with 101 stored vectors across two metadata pages. Missing index/attestation, wrong namespace, surviving source, changed scope and mixed ownership refused registration. Valid enrollment plus repeat application produced exactly one correctly bound registry record and preserved all documents, embeddings, metadata and the owner record. Labeled fixture containers/network were removed and the Docker volume inventory was preserved. No application datastore was accessed.
+
+The first run exposed float32 rounding in synthetic embeddings after an intentional fixture update; exactly representable values corrected the fixture and the rerun passed. This proves isolated enrollment behavior, not reconciliation of any existing user's historical data, production maintenance locking or subsequent cleanup acceptance for this migration. Explicit matched backups, independent datastore-pair/owner review and stopped writers/cleanup remain required. The broader roadmap remains active.
+
+Evidence: `output/verification/rag-orphan-enrollment-live.json`; reproducible command: `node scripts/verify-rag-orphan-enrollment-live.cjs --allow-live-test` (requires local Docker images, built backend and Docker/network access).
+
+## Reviewed historical RAG orphan enrollment — 2026-12-10
+
+Added an explicit review/apply migration for historical collections without surviving sources. It requires an existing owner and explicit embedding profile, checks canonical collection identity and every vector's ownership/identity, and binds a bounded metadata digest to the reviewed datastore namespace. Application rechecks the complete review and unique registry index, refuses conflicts, and inserts only registry identity idempotently. All writers and cleanup must stay stopped, with independent datastore-pair confirmation; CLI attestations do not supply a distributed lock or prove Mongo server identity.
+
+Seven contract tests pass, including the 10,000-vector boundary, overflow, malformed pages, datastore failures, changed reviews, foreign ownership and registry conflicts. The migration deletes no vectors, but enrollment permits later orphan cleanup. Maintenance and rollback limitations are documented in docs/RAG_VECTOR_CLEANUP.md. No existing application collections were enrolled. Populated real-Mongo/Chroma acceptance remains outstanding; the previous live inventory was empty. The master-platform goal remains active.
+
+## Read-only historical RAG collection inventory — 2026-12-10
+
+Added a bounded inventory command for the historical orphan reconciliation work. Each page reads at most 20 Chroma collection descriptors and checks Mongo source/namespace registry references by ID or name. It reads no documents, embeddings or vector metadata and performs no enrollment, status change or deletion. Unreferenced expected-format collections are review candidates only; references, metadata mismatches, pagination limits and database failures are handled explicitly. Offset scans are not a concurrent snapshot.
+
+Four contract tests pass, covering candidates without cleanup authorization, reference preservation, metadata mismatch, unrelated-name redaction, bounded/duplicate/invalid pages, pagination-cap reporting and database failures. Syntax and whitespace checks pass. Read-only live inspection of the deployed matched datastore pair returned zero collections. That establishes the empty inventory path, not populated historical enrollment or deletion acceptance.
+
+Historical collections still require an explicit verified owner/datastore reconciliation workflow before enrollment can authorize the cleanup worker. This inventory is the discovery stage; the remaining RAG and master-platform roadmap remains active.
+
+
 ## Kubernetes benchmark in-flight crash acceptance — 2026-12-09
 
 Extended the HTTPS benchmark verifier with an explicit `--crash` mode. It refuses existing queued/running benchmark work, identifies the exact single Ready worker/container, and injects SIGKILL only after the disposable run emits a call-start event. It immediately reads the owned Mongo record to require an uncertain persisted in-flight call, rather than inferring that the kill occurred at the intended point.

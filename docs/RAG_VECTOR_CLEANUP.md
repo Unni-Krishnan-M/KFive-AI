@@ -49,3 +49,38 @@ This is a forward-only data migration: there is no automatic rollback to an unfe
 `npm run verify:rag-recovery` requires the documented local models, Docker, Chrome, and an installed Playwright module path. It uses isolated datastores and the compiled production API. The checks include cleanup of 100 obsolete vectors, preservation of published/leased/legacy active vectors, deletion followed by a late write, namespace mismatch protection, and source-backed enrollment. Existing crash/retry/browser/quota/restart checks remain in the same run.
 
 See [the live report](../output/verification/rag-recovery-live.json). Full platform acceptance remains broader than this local maintenance path.
+
+## Read-only orphan collection inventory
+
+After building the backend, run `node scripts/migrations/20261210-rag-orphan-inventory.cjs` with the approved MongoDB and Chroma environment. `--offset=N` inspects another page; no apply mode exists. Each invocation reads at most 20 collection descriptors and two bounded reference lookups per KFive-shaped collection. It reads neither vector metadata, documents nor embeddings, and writes no registry/source/vector records. Output includes only collection IDs/names, the database name, hashed Chroma namespace, reference booleans and classification. Store the output in a private review file.
+
+`unreferenced-review-required` means no source or same-namespace registry reference was found by collection ID or name, and collection metadata has the expected format. It is **not** proof of ownership, abandonment, or permission to delete/enroll. Mismatched metadata is explicitly flagged. Existing references are reported conservatively without claiming they are internally consistent. Unrelated names are counted without being disclosed. Database failures abort inspection instead of turning failures into orphan classifications.
+
+Follow `nextOffset` while non-null. A full page at the offset bound reports `paginationLimitReached=true`; this is an incomplete inventory, not an end-of-data claim. Offset pagination under concurrent changes is not a snapshot: repeated passes or a stopped-writer maintenance window are required for a stable review. Historical enrollment still requires an explicit, independently verified datastore/owner reconciliation workflow. The live December 10 selected datastore pair contained zero collections; synthetic contract tests cover candidate/reference/mismatch/paging/error paths, not populated live orphan enrollment.
+
+
+## Reviewed historical orphan enrollment
+
+`scripts/migrations/20261210-rag-orphan-enrollment.cjs` is an explicit maintenance tool for collections with no surviving source references. It is not run by inventory or application startup. Independently establish the intended MongoDB/Chroma pair and owner, take matched backups, and stop **all writers and cleanup workers** throughout review and application. The switches below are operator attestations, not locks or automatic process checks. Database name and Chroma namespace binding do not prove Mongo server identity.
+
+Create a private JSON profile containing `ownerId` (existing Mongo user ObjectId string), `provider`, `model`, `dimension` (integer), and `collectionId`. Use the actual original embedding profile; the tool derives its canonical collection name. Deleted owners, mixed ownership, surviving source references, unexpected metadata, duplicate identities and collections over 10,000 vectors are refused. Such cases remain manual reconciliation work.
+
+With the compiled backend available and approved `MONGODB_URL`/`CHROMA_URL` supplied:
+
+```sh
+umask 077
+node scripts/migrations/20261210-rag-orphan-enrollment.cjs --manifest=/tmp/rag-orphan-profile.json > /tmp/rag-orphan-review.json
+```
+
+Review the output before applying it. It contains the explicit profile, database/namespace binding, vector count and digest of validated vector identities, ownership, scope and generation. It contains no source text or source names. Reads request metadata only, in pages of 100; the collection must fit the 10,000-record bound. Inspection performs no writes.
+
+```sh
+node scripts/migrations/20261210-rag-orphan-enrollment.cjs --apply --writers-stopped --pair-confirmed --manifest=/tmp/rag-orphan-review.json
+```
+
+Application requires the existing unique registry index, repeats the complete review and refuses changes or registry identity/name conflicts. It inserts only the namespace/collection/name/owner registration. Reapplication is idempotent. It neither changes sources nor deletes vectors, but **the registration authorizes future cleanup of orphan vectors once cleanup resumes**. Keep cleanup disabled until the maintenance result is accepted. On an uncertain failure, inspect registry state before retrying. Rollback keeps cleanup disabled and retains the additive registry record; it cannot restore subsequent vector deletions. Restore the matched backup if deleted data must be recovered.
+
+Seven contract tests cover identity/idempotence, binding and attestation rejection, ownership/source guards, post-review changes, conflicts, paging bounds and datastore failures. Isolated real MongoDB 7 / Chroma 0.4.24 acceptance also passes with 101 vectors: two-page review, refusal paths, idempotent registration and exact document/embedding/metadata preservation. See [live enrollment evidence](../output/verification/rag-orphan-enrollment-live.json). Reproduce with `node scripts/verify-rag-orphan-enrollment-live.cjs --allow-live-test` after building the backend, using the installed local Docker images. The verifier creates and removes only labeled isolated containers/network and checks Docker volume inventory preservation. No existing application collection has been enrolled; production historical reconciliation and maintenance coordination remain operator work.
+
+
+The same isolated verifier also runs the freshly compiled production cleanup implementation using its real Mongo registry/source queries. Before enrollment it preserves all 101 vectors. Following enrollment it removes exactly 100 orphan vectors while preserving a published source vector, foreign-owner and malformed vectors, and an unregistered collection. Repeated sweeps remove a subsequently deleted source's vector and a late orphan write. Source/registry records and the protected control data remain intact. This integration acceptance does not enable cleanup in Kubernetes or reconcile existing historical application collections.

@@ -1,4 +1,4 @@
-import { WorkflowDefinition, WorkflowModel, WORKFLOW_SCHEMA_VERSION, isExactWorkflowDefinition } from '@/models/Workflow';
+import { WorkflowDefinition, WorkflowModel, WORKFLOW_SCHEMA_VERSION, WORKFLOW_MAX_PER_OWNER, WORKFLOW_QUOTA_INDEX_NAME, isExactWorkflowDefinition } from '@/models/Workflow';
 import { WorkflowRunModel } from '@/models/WorkflowRun';
 import { ProjectError, ProjectRecord, projectService } from './projectService';
 import { releaseWorkflowExecutionLease, tryAcquireWorkflowExecutionLease } from './workflowExecutionLease';
@@ -77,7 +77,34 @@ export const mongooseWorkflowRepository: WorkflowRepository = {
       .sort({ updatedAt: -1, _id: -1 }).limit(100).lean() as unknown as Promise<WorkflowRecord[]>;
   },
   async countByOwner(ownerId) { return WorkflowModel.countDocuments({ ownerId }); },
-  async create(value) { return WorkflowModel.create(value) as unknown as Promise<WorkflowRecord>; },
+  async create(value) {
+    // Admission and persistence share one atomic insert; there is no separate
+    // reservation to leak if the process exits. Drain all legacy writers first.
+    await WorkflowModel.init();
+    const indexes = await WorkflowModel.collection.indexes();
+    const index = indexes.find(item => item.name === WORKFLOW_QUOTA_INDEX_NAME);
+    if (!index?.unique || index.key.ownerId !== 1 || index.key.quotaSlot !== 1
+      || Object.keys(index.key).length !== 2
+      || JSON.stringify(index.partialFilterExpression) !== JSON.stringify({ quotaSlot: { $type: 'number' } })) {
+      throw new Error('Workflow quota index is unavailable');
+    }
+    const legacy = await WorkflowModel.find({ ownerId: value.ownerId, quotaSlot: { $exists: false } })
+      .select({ _id: 1 }).limit(WORKFLOW_MAX_PER_OWNER).lean();
+    const occupied = await WorkflowModel.find({ ownerId: value.ownerId, quotaSlot: { $exists: true } })
+      .select({ _id: 0, quotaSlot: 1 }).limit(WORKFLOW_MAX_PER_OWNER).lean();
+    const used = new Set(occupied.map(row => row.quotaSlot));
+    for (let slot = legacy.length; slot < WORKFLOW_MAX_PER_OWNER; slot++) {
+      if (used.has(slot)) continue;
+      try {
+        return await WorkflowModel.create({ ...value, quotaSlot: slot }) as unknown as WorkflowRecord;
+      } catch (error) {
+        const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
+        const key = duplicate?.keyPattern;
+        if (duplicate?.code !== 11000 || key?.ownerId !== 1 || key?.quotaSlot !== 1 || Object.keys(key).length !== 2) throw error;
+      }
+    }
+    throw new WorkflowError('The saved workflow limit has been reached.', 'WORKFLOW_LIMIT_REACHED', 409);
+  },
   async findByOwnerAndId(ownerId, workflowId) {
     return WorkflowModel.findOne({ _id: workflowId, ownerId }) as unknown as Promise<WorkflowRecord | null>;
   },
@@ -225,7 +252,7 @@ export class WorkflowService {
     let count: number;
     try { count = await this.repository.countByOwner(ownerId); }
     catch { throw new WorkflowError('Workflow storage is unavailable.', 'WORKFLOW_STORAGE_UNAVAILABLE', 503); }
-    if (count >= 100) {
+    if (count >= WORKFLOW_MAX_PER_OWNER) {
       throw new WorkflowError('The saved workflow limit has been reached.', 'WORKFLOW_LIMIT_REACHED', 409);
     }
     try {

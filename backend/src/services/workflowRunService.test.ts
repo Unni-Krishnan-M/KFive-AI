@@ -5,7 +5,7 @@ import { WorkflowError, WorkflowRecord } from './workflowService';
 import { ProjectError } from './projectService';
 import { resetWorkflowExecutionLeasesForTests } from './workflowExecutionLease';
 import {
-  WORKFLOW_RUN_LIMITS, WorkflowRunRecord, WorkflowRunRepository, WorkflowRunService, validateWorkflowRunInput,
+  WORKFLOW_RUN_LIMITS, WorkflowRunError, WorkflowRunRecord, WorkflowRunRepository, WorkflowRunService, validateWorkflowRunInput,
 } from './workflowRunService';
 
 const ownerId = '64b000000000000000000001';
@@ -176,6 +176,21 @@ describe('WorkflowRunService', () => {
     await expect(service.execute(await service.prepare(ownerId, workflowId, { input: 'notes' }), () => undefined))
       .rejects.toMatchObject({ code: 'WORKFLOW_RUN_LIMIT_REACHED' });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('preserves atomic admission rejection and releases the execution lease without provider work', async () => {
+    const create = jest.fn().mockRejectedValue(new WorkflowRunError('Full', 'WORKFLOW_RUN_LIMIT_REACHED', 409));
+    const selectProvider = jest.fn(() => provider(async () => undefined));
+    const service = new WorkflowRunService(
+      statefulRepository({ countByOwner: async () => 499, create }), workflows() as any,
+      selectProvider, 30_000, () => now
+    );
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(service.execute(await service.prepare(ownerId, workflowId, { input: 'notes' }), () => undefined))
+        .rejects.toMatchObject({ code: 'WORKFLOW_RUN_LIMIT_REACHED', statusCode: 409 });
+    }
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(selectProvider).not.toHaveBeenCalled();
   });
 
   it('does not append the overflowing provider chunk', async () => {

@@ -1,0 +1,351 @@
+{
+  "at": "2026-12-11T04:03:09.012Z",
+  "backend": {
+    "progressDeadlineSeconds": 600,
+    "replicas": 1,
+    "revisionHistoryLimit": 10,
+    "selector": {
+      "matchLabels": {
+        "app.kubernetes.io/name": "backend"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "kubectl.kubernetes.io/restartedAt": "2026-12-08T19:44:56+05:30"
+        },
+        "labels": {
+          "app.kubernetes.io/component": "api",
+          "app.kubernetes.io/name": "backend",
+          "app.kubernetes.io/part-of": "kfive"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "envFrom": [
+              {
+                "configMapRef": {
+                  "name": "kfive-config"
+                }
+              },
+              {
+                "secretRef": {
+                  "name": "kfive-secrets"
+                }
+              }
+            ],
+            "image": "kfive-ai-backend:security-20261201",
+            "imagePullPolicy": "IfNotPresent",
+            "livenessProbe": {
+              "failureThreshold": 6,
+              "httpGet": {
+                "path": "/health",
+                "port": "http",
+                "scheme": "HTTP"
+              },
+              "initialDelaySeconds": 15,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "name": "backend",
+            "ports": [
+              {
+                "containerPort": 5000,
+                "name": "http",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 18,
+              "httpGet": {
+                "path": "/api/v1/readiness",
+                "port": "http",
+                "scheme": "HTTP"
+              },
+              "initialDelaySeconds": 5,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "cpu": "1",
+                "memory": "768Mi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "192Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/app/uploads",
+                "name": "uploads"
+              },
+              {
+                "mountPath": "/app/logs",
+                "name": "logs"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "tmp"
+              },
+              {
+                "mountPath": "/run/ollama-bridge",
+                "name": "ollama-socket",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/run/kfive-repository-importer",
+                "name": "repository-importer-socket",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "nodeSelector": {
+          "kubernetes.io/hostname": "kfive-control-plane"
+        },
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {
+          "fsGroup": 1000,
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "runAsUser": 1000,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          },
+          "supplementalGroups": [
+            10002
+          ]
+        },
+        "terminationGracePeriodSeconds": 30,
+        "volumes": [
+          {
+            "hostPath": {
+              "path": "/run/kfive-repository-importer",
+              "type": "Directory"
+            },
+            "name": "repository-importer-socket"
+          },
+          {
+            "name": "uploads",
+            "persistentVolumeClaim": {
+              "claimName": "backend-uploads"
+            }
+          },
+          {
+            "name": "logs",
+            "persistentVolumeClaim": {
+              "claimName": "backend-logs"
+            }
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "64Mi"
+            },
+            "name": "tmp"
+          },
+          {
+            "hostPath": {
+              "path": "/run/kfive-host-ollama",
+              "type": "Directory"
+            },
+            "name": "ollama-socket"
+          }
+        ]
+      }
+    }
+  },
+  "datastore": {
+    "database": "kfive_ai",
+    "collections": {
+      "workflows": {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "indexes": [
+          {
+            "v": 2,
+            "key": {
+              "_id": 1
+            },
+            "name": "_id_"
+          },
+          {
+            "v": 2,
+            "key": {
+              "ownerId": 1
+            },
+            "name": "ownerId_1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "projectId": 1
+            },
+            "name": "projectId_1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "ownerId": 1,
+              "updatedAt": -1
+            },
+            "name": "ownerId_1_updatedAt_-1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "ownerId": 1,
+              "projectId": 1,
+              "updatedAt": -1
+            },
+            "name": "ownerId_1_projectId_1_updatedAt_-1",
+            "background": true
+          }
+        ]
+      },
+      "workflowruns": {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "indexes": [
+          {
+            "v": 2,
+            "key": {
+              "_id": 1
+            },
+            "name": "_id_"
+          },
+          {
+            "v": 2,
+            "key": {
+              "ownerId": 1
+            },
+            "name": "ownerId_1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "projectId": 1
+            },
+            "name": "projectId_1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "workflowId": 1
+            },
+            "name": "workflowId_1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "status": 1
+            },
+            "name": "status_1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "ownerId": 1,
+              "projectId": 1,
+              "createdAt": -1
+            },
+            "name": "ownerId_1_projectId_1_createdAt_-1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "ownerId": 1,
+              "workflowId": 1,
+              "createdAt": -1
+            },
+            "name": "ownerId_1_workflowId_1_createdAt_-1",
+            "background": true
+          },
+          {
+            "v": 2,
+            "key": {
+              "status": 1,
+              "updatedAt": 1
+            },
+            "name": "status_1_updatedAt_1",
+            "background": true
+          }
+        ]
+      }
+    },
+    "active": {
+      "workflowruns": 0,
+      "agentruns": 0,
+      "benchmarkruns": 0,
+      "notebookruns": 0,
+      "coderuns": 0,
+      "ragsources": 0
+    }
+  },
+  "protected": [
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "backend-logs",
+      "uid": "0afa2a7e-efbf-4b38-ad03-5b162941db23"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "backend-uploads",
+      "uid": "fc76e355-a73f-4b59-852a-0e0a0d23582a"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "chromadb-data",
+      "uid": "15669acc-da15-444f-a3f8-163c7b33f4c6"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "mongodb-data",
+      "uid": "8b7118aa-15fb-4d1d-b4ca-59e3ed3d6f7b"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "redis-data",
+      "uid": "1e02c323-f984-43fe-9072-3d4e6960351f"
+    },
+    {
+      "kind": "Secret",
+      "name": "kfive-local-tls",
+      "uid": "5a54dc48-2dd4-4942-a6e0-19c64c97da4e"
+    },
+    {
+      "kind": "Secret",
+      "name": "kfive-secrets",
+      "uid": "14fe2aa3-2bc2-4d9c-b40d-9afcd9da1c51"
+    }
+  ]
+}

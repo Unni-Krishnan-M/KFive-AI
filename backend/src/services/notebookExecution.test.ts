@@ -33,6 +33,7 @@ class FakeDocker implements NotebookDockerClient {
     if (call[0] === 'image' && call.includes(`sha256:${verifierId}`)) return result(`sha256:${verifierId}\n`);
     if (call[0] === 'create' && call.includes(`sha256:${runtimeId}`)) return result(`${runtimeContainer}\n`);
     if (call[0] === 'create' && call.includes(`sha256:${verifierId}`)) return result(`${verifierContainer}\n`);
+    if (call.includes('/proc/self/attr/current')) return result('docker-default (enforce)\n');
     if (call[0] === 'inspect') return result('{"OOMKilled":false,"ExitCode":0}\n');
     if (call[0] === 'exec' && call.includes('kfive_notebook_runtime.exporter')) return result(successfulEnvelope());
     if (call[0] === 'exec' && call.includes('kfive_notebook_runtime.verifier')) return result('', this.verifierExit);
@@ -55,6 +56,21 @@ describe('DockerNotebookExecutor', () => {
       docker.run = jest.fn().mockResolvedValue(result(JSON.stringify(['name=seccomp,profile=builtin', capability])));
       await expect(executor.verifyHostSecurity()).rejects.toThrow(/AppArmor/);
     }
+  });
+
+  it.each([
+    [runtimeContainer, 'docker-default (complain)'],
+    [runtimeContainer, 'unconfined'],
+    [verifierContainer, 'other-profile (enforce)'],
+  ])('rejects an unexpected effective profile before preloading that container', async (container, profile) => {
+    const docker = new FakeDocker();
+    const run = docker.run.bind(docker);
+    docker.run = async args => args.includes(container) && args.includes('/proc/self/attr/current')
+      ? result(profile) : run(args);
+    const executor = new DockerNotebookExecutor(docker, { runtimeImage: `sha256:${runtimeId}`, verifierImage: `sha256:${verifierId}` });
+    await expect(executor.execute(request)).rejects.toThrow(/enforcing docker-default/);
+    expect(docker.calls.some(args => args.includes(container) && args.includes('kfive_notebook_runtime.preload'))).toBe(false);
+    expect(docker.calls.some(args => args[0] === 'rm' && args.includes(container))).toBe(true);
   });
 
   it('rejects mutable runtime or verifier references before contacting Docker', () => {
@@ -117,6 +133,21 @@ describe('DockerNotebookExecutor', () => {
     expect(runtimeRemove).toBeGreaterThan(-1);
     expect(verifierCreate).toBeGreaterThan(runtimeRemove);
     expect(docker.calls.filter((call) => call[0] === 'create')).toHaveLength(2);
+  });
+
+  it('stops stale container removal when startup authority is withdrawn', async () => {
+    const docker = new FakeDocker();
+    const controller = new AbortController();
+    const removed: string[] = [];
+    docker.run = async args => {
+      if (args[0] === 'ps') return result([runtimeContainer, verifierContainer].join(' '));
+      removed.push(args[args.length - 1]);
+      controller.abort();
+      return result();
+    };
+    const executor = new DockerNotebookExecutor(docker, { runtimeImage: `sha256:${runtimeId}`, verifierImage: `sha256:${verifierId}` });
+    await expect(executor.reapOwnedContainers(controller.signal)).rejects.toThrow();
+    expect(removed).toEqual([runtimeContainer]);
   });
 
   it('never accepts output when the verifier rejects it and cleans both containers', async () => {

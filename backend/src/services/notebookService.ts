@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { NOTEBOOK_LIMITS, NotebookCell, NotebookModel } from '@/models/Notebook';
 import { ProjectError, ProjectService, projectService } from './projectService';
 import { ProjectMutationLease, projectMutationLease } from './projectMutationLease';
@@ -17,7 +18,7 @@ export class NotebookError extends Error {
 }
 
 export interface NotebookRecord {
-  _id: unknown; ownerId: unknown; projectId?: unknown; title: string; cells: NotebookCell[];
+  _id: RecordId; ownerId: RecordId; projectId?: RecordId; title: string; cells: NotebookCell[];
   cellTimeoutSeconds: number; revision: number; createdAt?: Date; updatedAt?: Date;
 }
 export interface PublicNotebook {
@@ -29,7 +30,7 @@ export interface PublicNotebookPage {
   pagination: { page: number; pageSize: 25; total: number; totalPages: number; maxPages: 10 };
 }
 interface NotebookCreateData {
-  ownerId: string; projectId?: unknown; title: string; cells: NotebookCell[]; cellTimeoutSeconds: number; revision: 1;
+  ownerId: string; projectId?: RecordId; title: string; cells: NotebookCell[]; cellTimeoutSeconds: number; revision: 1;
 }
 interface NotebookUpdateData { title: string; cells: NotebookCell[]; cellTimeoutSeconds: number }
 export interface NotebookRepository {

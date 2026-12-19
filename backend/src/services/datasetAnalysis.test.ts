@@ -155,6 +155,19 @@ describe('dataset analysis', () => {
     })).toThrow(expect.objectContaining({ code: 'INVALID_DATASET_FILE', statusCode: 400 }));
   });
 
+  it('counts CSV quoting, multibyte text and the final newline against the derived output limit', () => {
+    const value = 'é'.repeat(8000);
+    const rows = Array.from({ length: 655 }, () => [value]);
+    // A quoted field containing a comma adds two quote bytes around its content.
+    const remaining = DATASET_LIMITS.derivedBytes - Buffer.byteLength('c\n') - rows.length * (Buffer.byteLength(value) + 1);
+    const final = ',' + 'a'.repeat(remaining - 4);
+    const parsed = { format: 'csv' as const, columns: ['c'], rows: [...rows, [final]] };
+    const transform = { trimStrings: true, dropDuplicateRows: false, dropRowsWithMissingValues: false, escapeSpreadsheetFormulas: false };
+    expect(deriveDataset(parsed, transform).buffer.length).toBe(DATASET_LIMITS.derivedBytes);
+    parsed.rows[parsed.rows.length - 1] = [final + 'a'];
+    expect(() => deriveDataset(parsed, transform)).toThrow(expect.objectContaining({ code: 'DATASET_LIMIT_EXCEEDED', statusCode: 413 }));
+  });
+
   it('preserves JSON scalar types when deriving a JSON dataset', () => {
     const original = parseDataset(Buffer.from('[{"name":" Ada ","score":1,"active":true,"note":null}]'), 'json');
     const derived = deriveDataset(original, {

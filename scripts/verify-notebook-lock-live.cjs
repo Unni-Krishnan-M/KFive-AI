@@ -29,7 +29,12 @@ async function main() {
   try {
     const output = await executor.execute({ runId: randomBytes(12).toString('hex'), cellTimeoutSeconds: 10,
       cells: [{ id: 'locked_canary', type: 'code', source: 'print("KFIVE_LOCKED_APPARMOR_OK")', tags: [] }] });
-    assert.equal(output.status, 'succeeded'); assert.match(output.executedNotebookJson, /KFIVE_LOCKED_APPARMOR_OK/);
+    assert.equal(output.status, 'succeeded');
+    const { cells } = JSON.parse(output.executedNotebookJson);
+    assert.equal(cells.length, 1);
+    assert.equal(cells[0].id, 'locked_canary');
+    assert.equal(cells[0].execution_count, 1);
+    assert.deepEqual(cells[0].outputs, [{ output_type: 'stream', name: 'stdout', text: 'KFIVE_LOCKED_APPARMOR_OK\n' }]);
     console.log(JSON.stringify({ status: output.status, requireAppArmor: true, runtimeImage, verifierImage,
       runtimeImageId: output.runtimeImageId, verifierImageId: output.verifierImageId }));
   } finally {

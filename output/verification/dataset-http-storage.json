@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "finishedAt": "2026-12-17T05:42:57.389Z",
+  "transport": "authenticated loopback HTTP",
+  "database": "disposable MongoDB",
+  "capacityBytes": 1048576,
+  "failedUploadBytes": 1639206,
+  "storageStatus": 507,
+  "storedAfterFailure": 1,
+  "partialFiles": 0,
+  "originalDownloadMatched": true,
+  "concurrentUploads": 2,
+  "thirdStatus": 429,
+  "thirdCode": "DATASET_LAB_BUSY",
+  "subsequentUploadStatus": 201,
+  "finalRecords": 4
+}

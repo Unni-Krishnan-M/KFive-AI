@@ -1,0 +1,53 @@
+{
+  "namespace": "dataset-verification-d7ac3c29a6ca",
+  "image": "kfive-ai-backend:dataset-recovery-20261217",
+  "checks": {
+    "ack": {
+      "status": "PASS",
+      "finishedAt": "2026-12-17T14:52:52.519Z",
+      "fault": "injected at Mongoose collection.insertOne boundary",
+      "acknowledgedByReadback": 2,
+      "delayedInsertStatus": 503,
+      "delayedInsertDownloadMatched": true,
+      "retainedRecords": 3
+    },
+    "storage": {
+      "status": "PASS",
+      "finishedAt": "2026-12-17T14:52:52.769Z",
+      "transport": "authenticated loopback HTTP",
+      "database": "disposable MongoDB",
+      "capacityBytes": 1048576,
+      "failedUploadBytes": 1639206,
+      "storageStatus": 507,
+      "storedAfterFailure": 1,
+      "partialFiles": 0,
+      "originalDownloadMatched": true,
+      "concurrentUploads": 2,
+      "thirdStatus": 429,
+      "thirdCode": "DATASET_LAB_BUSY",
+      "subsequentUploadStatus": 201,
+      "finalRecords": 4
+    },
+    "quota": {
+      "status": "PASS",
+      "finishedAt": "2026-12-17T14:52:53.570Z",
+      "startingLegacyRecords": 99,
+      "concurrentWriters": 2,
+      "admitted": 1,
+      "rejectedStatus": 409,
+      "rejectedCode": "DATASET_LIMIT_REACHED",
+      "competingSlot": 99,
+      "raceStatuses": [
+        201,
+        409
+      ],
+      "restartedDownloadVerified": true,
+      "otherOwnerAdmitted": true,
+      "replacementAfterDeletion": true,
+      "ownerRecords": 100,
+      "totalFiles": 101
+    }
+  },
+  "runtimeImageId": "docker.io/library/import-2026-12-17@sha256:a0e4c4c081a5f9ebe38280e358f96a88fa72d9c7a3a783f447cac99b6820b182",
+  "fixtureNamespaceRemoved": true
+}

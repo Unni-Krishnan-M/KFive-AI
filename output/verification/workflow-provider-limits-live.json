@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-16T04:09:28.661Z",
+  "checks": [
+    {
+      "input": "exact",
+      "status": "succeeded",
+      "bytes": 262144,
+      "elapsedMs": 88
+    },
+    {
+      "input": "overflow",
+      "status": "output_limit",
+      "bytes": 262144,
+      "elapsedMs": 65,
+      "error": "WORKFLOW_OUTPUT_LIMIT",
+      "upstreamClosed": true
+    },
+    {
+      "input": "timeout",
+      "status": "timed_out",
+      "bytes": 7,
+      "elapsedMs": 30024,
+      "error": "WORKFLOW_TIMEOUT",
+      "upstreamClosed": true
+    },
+    {
+      "input": "recovery",
+      "status": "succeeded",
+      "bytes": 2,
+      "elapsedMs": 27
+    },
+    "Exact fixture container, network and scratch directory removed; Docker volume inventory preserved"
+  ],
+  "mongoImage": "sha256:c53852c00c23ca9f23fc39690350ffa9a80e3642fe8f96879726d8da0abe80a7",
+  "finishedAt": "2026-12-16T04:10:03.133Z"
+}

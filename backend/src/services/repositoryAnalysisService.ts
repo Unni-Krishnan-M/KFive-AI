@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { RepositoryAnalysisModel } from '@/models/RepositoryAnalysis';
 import { ProjectModel } from '@/models/Project';
 import mongoose from 'mongoose';
@@ -22,9 +23,9 @@ export class RepositoryAnalysisError extends Error {
 }
 
 export interface RepositoryAnalysisRecord extends RepositoryArchiveReport {
-  _id: unknown;
-  ownerId: unknown;
-  projectId?: unknown;
+  _id: RecordId;
+  ownerId: RecordId;
+  projectId?: RecordId;
   name: string;
   status: 'completed';
   analyzerVersion: 1;

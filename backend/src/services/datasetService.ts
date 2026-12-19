@@ -1,8 +1,9 @@
+import type { RecordId } from '@/models/recordId';
 import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import mongoose, { Types } from 'mongoose';
 import path from 'path';
-import { DATASET_OWNER_RETENTION, DatasetModel } from '@/models/Dataset';
+import { DATASET_OWNER_RETENTION, DATASET_QUOTA_INDEX_NAME, DatasetModel } from '@/models/Dataset';
 import {
   DATASET_LIMITS,
   DatasetAnalysis,
@@ -49,6 +50,13 @@ export class DatasetServiceError extends Error {
   }
 }
 
+// The insert may still become visible after a failed read. Its file must survive that interval.
+class DatasetInsertUnconfirmed extends DatasetServiceError {
+  constructor() {
+    super('Dataset storage is unavailable.', 'DATASET_STORAGE_UNAVAILABLE', 503);
+  }
+}
+
 export interface DatasetUpload {
   buffer: Buffer;
   originalname: string;
@@ -57,11 +65,11 @@ export interface DatasetUpload {
 }
 
 export interface DatasetRecord {
-  _id: unknown;
-  ownerId: unknown;
-  projectId?: unknown;
-  parentDatasetId?: unknown;
-  rootDatasetId: unknown;
+  _id: RecordId;
+  ownerId: RecordId;
+  projectId?: RecordId;
+  parentDatasetId?: RecordId;
+  rootDatasetId: RecordId;
   generation: number;
   kind: 'original' | 'derived';
   name: string;
@@ -79,7 +87,7 @@ export interface DatasetRecord {
 }
 
 export interface DatasetCreateData extends Omit<DatasetRecord, '_id' | 'toObject' | 'createdAt' | 'updatedAt'> {
-  _id: unknown;
+  _id: RecordId;
 }
 
 export interface DatasetRepository {
@@ -110,7 +118,37 @@ export const mongooseDatasetRepository: DatasetRepository = {
     return DatasetModel.countDocuments({ ownerId });
   },
   async create(data) {
-    return DatasetModel.create(data) as unknown as Promise<DatasetRecord>;
+    await DatasetModel.init();
+    const indexes = await DatasetModel.collection.indexes();
+    const index = indexes.find(item => item.name === DATASET_QUOTA_INDEX_NAME);
+    if (!index?.unique || JSON.stringify(index.key) !== JSON.stringify({ ownerId: 1, quotaSlot: 1 })
+      || JSON.stringify(index.partialFilterExpression) !== JSON.stringify({ quotaSlot: { $type: 'number' } })) {
+      throw new Error('Dataset quota index is unavailable');
+    }
+    const rows = await DatasetModel.find({ ownerId: data.ownerId }).select({ _id: 0, quotaSlot: 1 })
+      .read('primary').limit(DATASET_OWNER_RETENTION).lean();
+    // Legacy writers must be drained before enabling this writer. The legacy count can then only decrease.
+    const legacyCount = rows.filter(row => row.quotaSlot === undefined).length;
+    const occupied = new Set(rows.map(row => row.quotaSlot));
+    for (let slot = legacyCount; rows.length < DATASET_OWNER_RETENTION && slot < DATASET_OWNER_RETENTION; slot++) {
+      if (occupied.has(slot)) continue;
+      try {
+        return await DatasetModel.create({ ...data, quotaSlot: slot }) as unknown as DatasetRecord;
+      } catch (error) {
+        const duplicate = error as { code?: number; keyPattern?: Record<string, number> };
+        if (duplicate?.code === 11000) {
+          if (JSON.stringify(duplicate.keyPattern) === JSON.stringify({ ownerId: 1, quotaSlot: 1 })) continue;
+          throw error;
+        }
+        if (error instanceof mongoose.Error.ValidationError) throw error;
+        const persisted = await DatasetModel.findOne({
+          _id: data._id, ownerId: data.ownerId, storageKey: data.storageKey, sha256: data.sha256,
+        }).read('primary').lean().exec().catch(() => null);
+        if (persisted) return persisted as unknown as DatasetRecord;
+        throw new DatasetInsertUnconfirmed();
+      }
+    }
+    throw new DatasetServiceError('The saved dataset limit has been reached.', 'DATASET_LIMIT_REACHED', 409);
   },
   async findByOwnerAndId(ownerId, datasetId) {
     return DatasetModel.findOne({ _id: datasetId, ownerId })
@@ -480,9 +518,6 @@ export class DatasetService {
       if (!derived.parsed.rows.length) {
         throw new DatasetInputError('The selected transformations would produce an empty dataset.', 'INVALID_DATASET_FILE', 400);
       }
-      if (derived.buffer.length > DATASET_LIMITS.derivedBytes) {
-        throw new DatasetInputError('The derived dataset exceeds the 10 MiB output limit.', 'DATASET_LIMIT_EXCEEDED', 413);
-      }
       const id = this.createId();
       const key = storageKey('derived', source.format);
       const extension = source.format;
@@ -594,8 +629,10 @@ export class DatasetService {
     await this.storage.write(record.storageKey, buffer);
     try {
       return await this.repository.create(record);
-    } catch {
+    } catch (error) {
+      if (error instanceof DatasetInsertUnconfirmed) throw error;
       await this.storage.remove(record.storageKey).catch(() => undefined);
+      if (error instanceof DatasetServiceError) throw error;
       throw new DatasetServiceError('Dataset storage is unavailable.', 'DATASET_STORAGE_UNAVAILABLE', 503);
     }
   }

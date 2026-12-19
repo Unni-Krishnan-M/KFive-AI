@@ -1,0 +1,19 @@
+{
+  "isolated": {
+    "status": "PASS",
+    "checkedAt": "2026-12-17T14:47:58.331Z",
+    "preservedRecords": 3,
+    "idempotent": true,
+    "duplicateSlotRejected": true,
+    "separateOwnerAdmitted": true,
+    "conflictingRecordsPreserved": 2
+  },
+  "kindReadOnly": {
+    "checkedAt": "2026-12-17T14:48:10.460Z",
+    "migration": "dataset_owner_quota_slot",
+    "applied": false,
+    "valid": false,
+    "dataChanged": false,
+    "records": 0
+  }
+}

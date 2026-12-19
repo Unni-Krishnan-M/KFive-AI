@@ -3,6 +3,7 @@ import { DATASET_LIMITS, DatasetFormat, DatasetTransform } from '@/services/data
 
 export const DATASET_ANALYSIS_VERSION = 1 as const;
 export const DATASET_OWNER_RETENTION = 100 as const;
+export const DATASET_QUOTA_INDEX_NAME = 'dataset_owner_quota_slot';
 export const DATASET_DERIVED_OUTPUT_BYTES = DATASET_LIMITS.derivedBytes;
 
 const categorySchema = new Schema({
@@ -114,6 +115,10 @@ const transformSchema = new Schema<DatasetTransform>({
 }, { _id: false, strict: 'throw' });
 
 const datasetSchema = new Schema({
+  quotaSlot: {
+    type: Number, min: 0, max: DATASET_OWNER_RETENTION - 1, immutable: true, select: false,
+    validate: Number.isInteger,
+  },
   ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true, index: true },
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', immutable: true, index: true },
   parentDatasetId: { type: Schema.Types.ObjectId, ref: 'Dataset', immutable: true, index: true },
@@ -174,6 +179,9 @@ datasetSchema.pre('validate', function validateDatasetInvariants() {
   }
 });
 
+datasetSchema.index({ ownerId: 1, quotaSlot: 1 }, {
+  name: DATASET_QUOTA_INDEX_NAME, unique: true, partialFilterExpression: { quotaSlot: { $type: 'number' } },
+});
 datasetSchema.index({ ownerId: 1, createdAt: -1 });
 datasetSchema.index({ ownerId: 1, projectId: 1, createdAt: -1 });
 datasetSchema.index({ ownerId: 1, parentDatasetId: 1, createdAt: -1 });

@@ -38,6 +38,17 @@ function timeline(record: NotebookRunRecord, type: string, at: Date, code?: stri
   return { revision: record.revision + 1, sequence: record.timeline.length + 1, type, timestamp: at, ...(code ? { code } : {}) };
 }
 
+async function finishRequestedCancellation(runId: string, workerId: string, at: Date): Promise<NotebookRunRecord | null> {
+  const filter = { _id: runId, status: 'cancel-requested', activeOwnerSlot: true, 'execution.workerId': workerId } as const;
+  const current = await NotebookRunModel.findOne(filter).lean() as unknown as NotebookRunRecord | null;
+  if (!current) return null;
+  return NotebookRunModel.findOneAndUpdate({ ...filter, revision: current.revision }, {
+    $set: { status: 'cancelled', activeOwnerSlot: false, completedAt: at, 'execution.heartbeatAt': at },
+    $unset: { 'execution.runtimeContainerId': 1 }, $inc: { revision: 1 },
+    $push: { timeline: timeline(current, 'cancelled', at) },
+  }, { returnDocument: 'after', runValidators: true }).lean() as unknown as Promise<NotebookRunRecord | null>;
+}
+
 export const mongooseNotebookWorkerRepository: NotebookWorkerRepository = {
   async find(runId) {
     return NotebookRunModel.findById(runId).lean() as unknown as Promise<NotebookRunRecord | null>;
@@ -86,27 +97,33 @@ export const mongooseNotebookWorkerRepository: NotebookWorkerRepository = {
       ...(error && status !== 'cancelled' ? { error } : {}),
       'execution.heartbeatAt': at,
     };
-    return NotebookRunModel.findOneAndUpdate(
+    const completed = await NotebookRunModel.findOneAndUpdate(
       { _id: runId, status: current.status, activeOwnerSlot: true, revision: current.revision, 'execution.workerId': workerId },
       { $set: update, $unset: { 'execution.runtimeContainerId': 1 }, $inc: { revision: 1 },
         $push: { timeline: timeline(current, type, at, error?.code) } },
       { new: true, runValidators: true }
-    ).lean() as unknown as Promise<NotebookRunRecord | null>;
+    ).lean() as unknown as NotebookRunRecord | null;
+    return completed ?? finishRequestedCancellation(runId, workerId, at);
   },
   async interrupt(runId, workerId, code, at) {
     const current = await this.find(runId);
     if (!current || !current.activeOwnerSlot || current.execution?.workerId !== workerId || !ACTIVE.includes(current.status as typeof ACTIVE[number])) return;
-    await NotebookRunModel.updateOne(
+    if (current.status === 'cancel-requested') {
+      await finishRequestedCancellation(runId, workerId, at);
+      return;
+    }
+    const interrupted = await NotebookRunModel.updateOne(
       { _id: runId, status: current.status, activeOwnerSlot: true, revision: current.revision, 'execution.workerId': workerId },
       { $set: { status: 'interrupted', activeOwnerSlot: false, completedAt: at,
         error: { code, message: 'Notebook execution was interrupted safely.' }, 'execution.heartbeatAt': at },
       $unset: { 'execution.runtimeContainerId': 1 }, $inc: { revision: 1 },
       $push: { timeline: timeline(current, 'interrupted', at, code) } }, { runValidators: true });
+    if (!interrupted.matchedCount) await finishRequestedCancellation(runId, workerId, at);
   },
 };
 
 export interface NotebookExecutionEngine {
-  reapOwnedContainers(): Promise<number>;
+  reapOwnedContainers(signal?: AbortSignal): Promise<number>;
   verifyHostSecurity(): Promise<void>;
   imageIdentities(): Promise<{ runtimeImageId: string; verifierImageId: string }>;
   execute(request: NotebookExecutionRequest, cancellation?: AbortSignal,
@@ -126,6 +143,7 @@ interface ActiveNotebookExecution { controller: AbortController; reason?: Notebo
 
 export class NotebookWorkerRuntime {
   private readonly active = new Map<string, ActiveNotebookExecution>();
+  private readonly bootstrap = new AbortController();
   private stopping = false;
   private leaseLost = false;
   constructor(
@@ -136,12 +154,14 @@ export class NotebookWorkerRuntime {
   ) {}
 
   async selfCheck(): Promise<{ runtimeImageId: string; verifierImageId: string }> {
-    await this.executor.reapOwnedContainers();
+    await this.executor.reapOwnedContainers(this.bootstrap.signal);
     await this.executor.verifyHostSecurity();
     const identity = await this.executor.imageIdentities();
     const canaryId = randomBytes(12).toString('hex');
+    this.bootstrap.signal.throwIfAborted();
     const result = await this.executor.execute({ runId: canaryId, cellTimeoutSeconds: 10,
-      cells: [{ id: 'self_check', type: 'code', source: "print('kfive-notebook-self-check')", tags: [] }] });
+      cells: [{ id: 'self_check', type: 'code', source: "print('kfive-notebook-self-check')", tags: [] }] }, this.bootstrap.signal);
+    this.bootstrap.signal.throwIfAborted();
     if (result.status !== 'succeeded' || result.runtimeImageId !== identity.runtimeImageId || result.verifierImageId !== identity.verifierImageId)
       throw new NotebookIsolationError('Notebook isolation self-check failed.');
     return identity;
@@ -165,6 +185,7 @@ export class NotebookWorkerRuntime {
         else if (current.status === 'cancel-requested') this.abort(runId, 'user-cancel');
       }).catch(() => this.abort(runId, 'heartbeat-lost')), 5_000); heartbeat.unref();
     try {
+      this.assertAuthority(runId);
       const result = await this.executor.execute({ runId, cells: claimed.cells, cellTimeoutSeconds: claimed.cellTimeoutSeconds },
         controller.signal, { runtimeRemoved: async () => {
           this.assertAuthority(runId);
@@ -195,11 +216,12 @@ export class NotebookWorkerRuntime {
     const reason = this.active.get(runId)?.reason;
     if (this.leaseLost || reason === 'lease-lost') throw new NotebookWorkerAuthorityError('NOTEBOOK_WORKER_LEASE_LOST');
     if (reason === 'heartbeat-lost') throw new NotebookWorkerAuthorityError('NOTEBOOK_WORKER_HEARTBEAT_LOST');
-    if (reason === 'shutdown') throw new NotebookWorkerAuthorityError('NOTEBOOK_WORKER_SHUTDOWN');
+    if (this.stopping || reason === 'shutdown') throw new NotebookWorkerAuthorityError('NOTEBOOK_WORKER_SHUTDOWN');
   }
 
   cancel(runId: string): void { this.abort(runId, 'user-cancel'); }
   stop(reason: 'shutdown' | 'lease-lost' = 'shutdown'): void {
+    this.bootstrap.abort();
     this.stopping = true; if (reason === 'lease-lost') this.leaseLost = true;
     for (const runId of this.active.keys()) this.abort(runId, reason);
   }
@@ -243,13 +265,18 @@ export async function startNotebookWorker(
   const subscriber = redis.duplicate(); await subscriber.connect();
   await subscriber.subscribe(NOTEBOOK_CANCEL_CHANNEL, (runId) => { if (OBJECT_ID.test(runId)) runtime.cancel(runId); });
   const worker = new Worker<NotebookJobPayload>(NOTEBOOK_QUEUE_NAME, (job) => runtime.process(job), {
-    connection: getQueueConnection(), concurrency: 1, maxStalledCount: 0, lockDuration: 360_000,
+    connection: getQueueConnection(), autorun: false, concurrency: 1, maxStalledCount: 0, lockDuration: 360_000,
   });
   await worker.waitUntilReady();
   let lastHeartbeatValue: string | undefined;
   const heartbeat = async () => {
     const value = JSON.stringify({ timestamp: Date.now(), workerId, isolationVerified: true, ...identities });
-    await redis.set(NOTEBOOK_WORKER_HEARTBEAT_KEY, value, { PX: 15_000 }); lastHeartbeatValue = value;
+    const published = await redis.eval(
+      "if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end redis.call('psetex', KEYS[2], 15000, ARGV[2]) return 1",
+      { keys: [NOTEBOOK_WORKER_LEASE_KEY, NOTEBOOK_WORKER_HEARTBEAT_KEY], arguments: [leaseToken, value] }
+    );
+    if (published !== 1) throw new Error('Notebook worker cannot publish readiness without its lease.');
+    lastHeartbeatValue = value;
   };
   const deleteOwnedHeartbeat = async () => {
     if (!lastHeartbeatValue) return;
@@ -258,7 +285,14 @@ export async function startNotebookWorker(
       { keys: [NOTEBOOK_WORKER_HEARTBEAT_KEY], arguments: [lastHeartbeatValue] }
     ).catch(() => undefined);
   };
-  await heartbeat(); const timer = setInterval(() => void heartbeat().catch(() => logger.error('Notebook worker heartbeat failed')), 5_000);
+  try { await heartbeat(); }
+  catch (error) {
+    runtime.stop('lease-lost');
+    await worker.close(true);
+    await subscriber.quit();
+    throw error;
+  }
+  const timer = setInterval(() => void heartbeat().catch(() => logger.error('Notebook worker heartbeat failed')), 5_000);
   timer.unref();
   let closed = false;
   let leaseTimer: NodeJS.Timeout;
@@ -278,5 +312,8 @@ export async function startNotebookWorker(
     void closeResources(true, false).finally(() => onFatal(error));
   }), 5_000); leaseTimer.unref();
   worker.on('failed', (job, error) => logger.error('Notebook queue job failed', { runId: job?.data.runId, error: error.message }));
+  void worker.run().catch((error: Error) => {
+    if (!closed) void closeResources(true, true).finally(() => onFatal(error));
+  });
   return { worker, subscriber, close: () => closeResources(false, true) };
 }

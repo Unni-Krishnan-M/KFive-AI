@@ -1,4 +1,4 @@
-import { Schema, model } from 'mongoose';
+import { type Types, Schema, model } from 'mongoose';
 
 export type ProjectStatus = 'active' | 'archived';
 export type ProjectActivityType = 'created' | 'updated' | 'renamed' | 'archived' | 'restored';
@@ -6,7 +6,7 @@ export type ProjectActivityType = 'created' | 'updated' | 'renamed' | 'archived'
 export interface ProjectActivityEvent {
   type: ProjectActivityType;
   timestamp: Date;
-  actorId: Schema.Types.ObjectId;
+  actorId: Types.ObjectId;
   changes?: Record<string, unknown>;
 }
 
@@ -21,7 +21,19 @@ const activitySchema = new Schema<ProjectActivityEvent>({
   changes: { type: Schema.Types.Mixed },
 }, { _id: true });
 
-const projectSchema = new Schema({
+interface Project {
+  ownerId: Types.ObjectId;
+  name: string;
+  description: string;
+  tags: string[];
+  status: ProjectStatus;
+  activity: ProjectActivityEvent[];
+  lastActivityAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const projectSchema = new Schema<Project>({
   ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true, index: true },
   name: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
   description: { type: String, trim: true, default: '', maxlength: 2000 },

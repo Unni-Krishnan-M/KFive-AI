@@ -1,4 +1,150 @@
 ---
+title: KFive AI completion plan
+status: active
+updated: 2026-12-19
+---
+
+# KFive AI completion plan
+
+## Notebook heartbeat during stale recovery — 2026-12-19
+
+Recovery now rechecks heartbeat expiry in the same MongoDB update that interrupts a run. Of three stale candidates, two renewed between selection and update, including one older record without a heartbeat. Both retained their running status and owner slot. The expired run was interrupted exactly once and a repeat scan changed zero records. Build, lint and eight Notebook run service tests passed. The drill used disposable MongoDB and no running kernel. [Verification](../output/verification/notebook-heartbeat-race.json).
+
+## Notebook cancellation during finalization — 2026-12-19
+
+In disposable MongoDB, the API recorded cancellation after the worker read a verifying run and before the worker attempted completion or interruption. Both interleavings ended with one cancelled event, no executed notebook or error, and the owner slot released. The fallback update requires the matching worker, active slot and cancellation revision. Backend build, lint and ten worker tests passed. This checks persisted state transitions; executing-kernel takeover remains open. [MongoDB result](../output/verification/notebook-cancel-race.json).
+
+## Notebook queue startup gate — 2026-12-19
+
+The BullMQ Notebook worker starts consuming only after Redis confirms ownership during readiness publication. A queued fixture stayed waiting when the startup heartbeat was held, the lease changed hands, and the old worker failed its readiness check. The successor token survived. The separate expiry and stale-resume checks passed again. A Redis client emitted a connection-closed diagnostic during shutdown. The backend build and lint passed. The test used a controlled canary and did not execute notebook cells. [Verification](../output/verification/notebook-startup-queue-gate.json).
+
+## Notebook worker Redis takeover — 2026-12-18
+
+In a disposable Redis/BullMQ run, a healthy Notebook worker excluded a second process. Suspending the owner past its lease expiry allowed a successor to start. The resumed process reported lost authority and the successor retained its lease and heartbeat. Graceful successor shutdown removed both keys. Readiness publication now checks ownership atomically in Redis. The run used a controlled startup canary and no queued jobs. A Redis client emitted a connection-closed diagnostic during shutdown. In-flight notebook takeover and enforcing-host execution remain open. [Takeover result](../output/verification/notebook-redis-takeover.json).
+
+## Notebook worker lease-loss handling — 2026-12-18
+
+Startup cleanup and canary execution now receive the worker's cancellation signal. Once the worker observes lease loss, cleanup checks that signal before each subsequent container removal. If shutdown or lease loss arrives while a run claim is pending, the worker records an interruption before launching the executor. The backend build, lint and 23 focused worker/executor tests passed. The regressions use simulated lease loss and Docker operations. Live Redis expiry and two-worker takeover remain open.
+
+## Notebook effective AppArmor check — 2026-12-18
+
+When AppArmor is required, the broker now checks the executing process profile in both the runtime and verifier containers before transferring input. It requires docker-default in enforce mode. The backend build, lint and all 12 focused executor tests passed, including rejection of complain mode, an unconfined process and a different enforcing profile. The live broker canary stopped at profile inspection on this host and confirmed container cleanup. Execution through both stages on an enforcing host remains unverified. The previously staged backend image predates this source change.
+
+## Notebook real-kernel verification — 2026-12-18
+
+The locked runtime image executed two Python cells with shared state and produced the expected stdout value 42. The real-kernel transfer and verifier test also passed. These two tests used a disposable container with a read-only root, dropped capabilities and private temporary storage. The process reported an AppArmor profile in complain mode. The broker canary with AppArmor required failed at runtime input preload and verified exact container cleanup. Its success assertion now requires the expected cell, execution count and stdout content. Enforcing-mode runtime and verifier execution through the broker remains open.
+
+## Candidate-specific ingress acceptance — 2026-12-18
+
+The candidate ingress verifier checks the running backend tag and digest before registering fixtures. On the current cluster it stopped before registration because workflow-utf8-20261211 is still deployed. The identity check accepted the previously tested candidate Pod and rejected a mismatched digest. After rollout, the verifier also requires the original and derived records to occupy private MongoDB quota slots zero and one. Those post-rollout assertions remain unexecuted. [Latest candidate attempt](../output/verification/dataset-candidate-kind-ingress.json).
+
+## Dataset HTTPS baseline — 2026-12-18
+
+The deployed workflow-utf8-20261211 backend accepted a multipart JSON upload through local kind HTTPS and returned the exact original bytes and SHA-256 digest. Its derived download contained the expected cleaned Unicode value. A second owner received 404 and deleting the parent with a child returned 409. Both fixture accounts and their datasets were removed. PVC and Secret identities matched before and after. The staged backend still needs its own post-rollout ingress check. [Baseline report](../output/verification/dataset-kind-ingress-baseline-20261218.json).
+
+## Dataset candidate on Kubernetes — 2026-12-17
+
+The staged backend image passed all three Dataset checks in a disposable kind Pod with loopback MongoDB and per-check memory-backed storage. Authenticated requests verified the owner quota across two API processes, restart recovery, concurrent upload limits, and disk-full handling. The driver-boundary fault check verified downloads after lost acknowledgments. The fixture namespace was removed. Live Deployment, ingress and PVC acceptance remain pending. [Pod evidence](../output/verification/dataset-kind-pod.json).
+
+## Conditional backend restart — 2026-12-17
+
+The rollout now changes the backend image and resumes one replica in a single Kubernetes JSON Patch after migration. It checks the Deployment UID, expected spec generation after drain, zero replicas, container name and previous image. All eleven rollout tests passed, including a simulated spec change after migration. A kind server dry-run accepted a conditional image and replica update against the current spec and rejected the same request with a stale generation. The live Deployment remained at generation 29 with one ready replica on workflow-utf8-20261211. The maintenance window and live acceptance are pending.
+
+## Rollout drain preconditions — 2026-12-17
+
+The initial scale-down requires the one replica and Deployment resource version observed at preflight. A server dry-run at the existing replica count accepted the current version and rejected a stale version. Kind reported one ready replica on workflow-utf8-20261211 afterward. All ten rollout tests passed, including the conflict path that exits before backup or migration. The live rollout remains pending the maintenance window.
+
+## Combined Workflow and Dataset rollout preflight — 2026-12-17
+
+The guarded rollout now accepts `--preflight --dataset-recovery` for the staged Dataset backend. Its apply path restores its MongoDB backup into disposable storage and compares Workflow, Workflow run and Dataset collection hashes and index definitions before applying the four index migrations. Nine rollout tests passed. Read-only local kind preflight verified the image manifest, one ready backend, no autoscaler, no active jobs in six checked collections, and zero records in the three migration collections. Live backup, migration, deployment and ingress acceptance are pending the maintenance window. [Preflight report](../output/verification/dataset-recovery-rollout-20261217-preflight.json).
+
+## Dataset quota index migration — 2026-12-17
+
+Read-only inspection found zero Dataset records in local kind and no valid owner quota index. The new migration installed the schema index twice on disposable MongoDB without changing legacy records. It rejected duplicate occupied slots, admitted a separate owner, and refused an index build over conflicting fixture records while preserving them. The existing Workflow rollout targets the previous image and omits this migration. Before starting the Dataset candidate, the combined rollout must drain older writers, verify its backup, and apply and validate the Dataset index. [Migration evidence](../output/verification/dataset-quota-migration.json).
+
+## Backend candidate staged on kind — 2026-12-17
+
+The kind node now has the verified Dataset backend candidate. Both the linux/amd64 manifest and the CRI config digest match the local export. The live backend still runs one ready replica of workflow-utf8-20261211. The image is available for the maintenance window; migration and live acceptance are pending. [Node evidence](../output/verification/dataset-backend-kind-stage.json).
+
+## Backend image verification — 2026-12-17
+
+Built the local backend image `kfive-ai-backend:dataset-recovery-20261217`. Its packaged application passed the two-process authenticated Dataset quota race and restart, HTTP disk-full recovery, and lost-acknowledgment checks using disposable MongoDB. Only verification scripts were mounted. The full backend source regression passed 742 tests in 91 suites with local socket access. The candidate is built locally; kind deployment and ingress acceptance remain open. [Image ID and results](../output/verification/dataset-backend-image.json).
+
+## Dataset metadata write acknowledgment — 2026-12-17
+
+When a MongoDB insert acknowledgment is lost, the Dataset writer checks the primary for the same owner, record ID, file key and checksum. An original and a derived dataset both recovered through this lookup in disposable MongoDB. A delayed insert returned 503 before becoming visible, retained its file, and downloaded byte-for-byte once stored. The verifier injected the fault at the Mongoose collection boundary. An unresolved insert can leave an unreferenced file; reconciliation and deployed acceptance remain open. [Verification](../output/verification/dataset-write-ack.json).
+
+## Dataset Lab archived project recovery — 2026-12-17
+
+The same-host restore recovered an archived project, its JSON source and its cleaned derivative alongside the quota fixtures. All 103 downloads matched source checksums. The project document, Dataset records and 10 Dataset index definitions matched their pre-backup hashes. The owner could read the cleaned Unicode data, another owner could not download it, and the archived project rejected deletion and further derivation. After reactivation, the parent remained protected from deletion and a new second-generation derivative retained the original root and its immediate parent. The quota and replacement-upload checks passed again. Off-host restoration remains open. [Recovery report](../output/verification/dataset-project-restore.json).
+
+## Dataset Lab populated backup restore — 2026-12-17
+
+A same-host restore drill recovered 101 original CSV datasets for two owners from a compressed MongoDB dump and a separate file archive into fresh storage. All document and index hashes matched the source, including 98 legacy records and 10 index definitions. All 101 service downloads matched their stored checksums. With automatic index creation disabled, the restored database rejected a duplicate quota slot, a full owner received a quota conflict, and deleting one legacy dataset allowed a replacement upload and download. This used disposable fixtures. Derived datasets, project-linked recovery and off-host restoration remain unverified by this drill. [Restore evidence](../output/verification/dataset-backup-restore.json).
+
+## Dataset Lab retention across API processes — 2026-12-17
+
+Two authenticated HTTP uploads reached separate API processes with 99 legacy datasets for the same owner. Both selected the last quota slot before either MongoDB insert proceeded. One upload returned 201 and the other returned 409 with DATASET_LIMIT_REACHED. After restarting the winning process, the winning file downloaded byte-for-byte and the full owner still received 409. A second owner uploaded successfully. Deleting one legacy record through the peer admitted a replacement through the restarted process. All 101 files matched retained metadata across both owners. This check used shared disposable MongoDB and tmpfs on one host. The live kind rollout and deployment-wide resource admission remain open. [HTTP quota evidence](../output/verification/dataset-owner-quota-http-peers.json).
+
+## Dataset Lab owner retention — 2026-12-17
+
+With 99 legacy datasets for one owner in disposable MongoDB, two service instances passed the initial capacity check and wrote candidate files concurrently. Exactly one insert filled slot 100. The other returned DATASET_LIMIT_REACHED (409) and removed its file. A second owner could still upload. Deleting one legacy dataset allowed a replacement, and every retained record matched a file. The backend build, lint, 37 Dataset tests and the HTTP storage-pressure regression passed. The staged Workflow image predates the Dataset change. Live Dataset rollout and cross-process HTTP acceptance remain open. [Quota verification](../output/verification/dataset-owner-quota.json).
+
+## Dataset Lab concurrent HTTP uploads and storage recovery — 2026-12-17
+
+Two overlapping authenticated multipart uploads completed through the compiled Express route with disposable MongoDB. While both were open, a third owner received HTTP 429 with DATASET_LAB_BUSY. A later upload returned 201. On a 1 MiB filesystem, a 1,639,206-byte valid CSV returned HTTP 507, left the MongoDB record count at one, and preserved the existing file and its download contents. At the end, all four successful uploads had matching record and file counts. The backend build, lint and 37 focused Dataset tests passed, including multipart admission at exactly 5 MiB and rejection one byte over. This verifies a single API process on loopback. Multi-replica admission and production sizing remain open. [HTTP and MongoDB result](../output/verification/dataset-http-storage.json).
+
+## Dataset Lab storage pressure — 2026-12-17
+
+The compiled Dataset service rejected a 1,639,206-byte CSV on a disposable 1 MiB tmpfs with DATASET_STORAGE_FULL (507). The failed write left zero partial files and made zero metadata inserts. The existing file remained byte-identical, and a subsequent upload succeeded. The check used real filesystem writes and an in-memory metadata repository. HTTP and MongoDB integration under storage pressure remain open. [Measured result](../output/verification/dataset-storage-pressure.json).
+
+## Dataset Lab JSON byte boundaries — 2026-12-16
+
+The compiled analyzer accepted a 5 MiB UTF-8 JSON upload and round-tripped a 10 MiB derived dataset byte-for-byte. One excess input byte at either limit returned a size error. A valid 10 MiB input whose serialized output required one additional newline was rejected during encoding. The serializer now counts UTF-8 bytes as it emits rows and retains duplicate keys only when deduplication is requested. The isolated run used one CPU and 512 MiB, took 635 ms for the combined fixtures, and peaked at 164,872 KiB process RSS. These checks used the current compiled analyzer mounted read-only in the staged backend image. The staged image itself predates this source change. Concurrent HTTP uploads and filesystem pressure remain open. [JSON boundary results](../output/verification/dataset-json-bounds.json).
+
+## Dataset Lab numeric CSV boundary — 2026-12-16
+
+The compiled backend parsed and analyzed a 4,889,389-byte CSV at both supported dimension limits (10,000 rows and 100 columns). It returned all 190 expected correlations, retained 50 preview rows and rejected separate over-limit row and column fixtures with HTTP error code 413 at the parser boundary. In a disposable container limited to one CPU and 512 MiB, parsing and analysis took 4.277 seconds. Peak process RSS across fixture generation and verification was 125,132 KiB. This measures a single valid numeric CSV on this host. Concurrent HTTP uploads, JSON, filesystem pressure and production sizing remain open. [Measured result](../output/verification/dataset-analysis-bounds.json).
+
+## Workflow rollout preflight — 2026-12-16
+
+The kind node has the new backend image. Its linux/amd64 manifest matches the local build. The current backend had one ready replica, no autoscaler and zero active jobs in the checked collections. All eight rollout script tests passed, including recovery from a failed restore before migration. The rollout now restores its own backup into disposable MongoDB and checks Workflow document hashes and index definitions before changing the live database. If the drill fails before migration begins, the script checks the deployment identity and restores the previous replica. The older rollout archive also passed a separate live restore drill. The maintenance window and live acceptance remain pending. [Preflight evidence](../output/verification/workflow-project-admission-rollout-20261216-preflight.json).
+
+## Project archive and Workflow run admission — 2026-12-16
+
+Two authenticated APIs verified both orderings. Archiving a project after initial validation and before run admission rejected the run, made zero provider calls and left no history. After restoration, an admission that won before a subsequent archive completed once and remained readable. Backend build, lint and all 740 tests passed. The local backend image `workflow-project-admission-20261216` was built. Its rollout and deployment acceptance remain open. [Verification](../output/verification/workflow-definition-races-live.json).
+
+## Workflow definition changes during run admission — 2026-12-16
+
+Two authenticated API processes exercised both orderings of definition deletion and run admission. Deletion winning left no history and made zero provider calls. Admission winning preserved the definition and its history until the terminal run was explicitly removed. A stale edit received a conflict, and a fresh run used the edited revision. Recovery preserved fresh unpublished records and removed aged fixtures. Neither a resumed writer nor a restarted process could recreate a removed run. The verifier removed its disposable resources and checked the Docker volume inventory. [Two-API evidence](../output/verification/workflow-definition-races-live.json).
+
+The backend build, lint and all 740 tests across 91 suites passed. The populated restore retained the private admission version. Local kind still runs one ready replica of `workflow-utf8-20261211`. Project archive coordination and rollout to local kind remain open.
+
+## Workflow coordination and populated restore — 2026-12-12
+
+Two independent API processes connected to one isolated MongoDB instance and a local HTTP provider. Exactly one same-owner request reached the provider. A second owner completed a run independently. Cancellation through the peer kept the owner's active slot occupied until the executor closed its stream and recorded the cancellation. A peer restart preserved a healthy lease. After a suspended executor's lease expired, recovery marked its run interrupted once and admitted a new run. When the old executor resumed, its buffered provider output reached neither the client nor stored history. [Two-API evidence](../output/verification/workflow-two-api-live.json).
+
+A MongoDB dump of three synthetic definitions and three runs restored into a fresh, network-isolated database. Both collection BSON hashes and all 16 index specifications matched. The restored data included two owners, a prior definition revision, ordered history, Unicode output and records predating quota slots. Both quota indexes rejected duplicate slots. The active-owner index enforced exclusion during cancellation and allowed reuse after terminalization. Both disposable containers were removed. [Populated restore evidence](../output/verification/workflow-populated-backup-restore.json).
+
+The current source passed the backend build, lint and all 729 tests across 91 suites. Both owner quota regressions passed, including refusal to install the active-owner index over overlapping legacy runs. The provider fixture passed at exactly 262,144 bytes, on one-byte overflow, and at the 30-second deadline. [Definition quota](../output/verification/workflow-quota-live.json) · [Run quota and migration](../output/verification/workflow-run-quota-live.json) · [Provider limits](../output/verification/workflow-provider-limits-live.json).
+
+Kind still runs one replica of `workflow-utf8-20261211`. Next, coordinate definition deletion with run admission across API processes and verify both orderings. Project archive coordination and live rollout of the new active-owner index and writer remain open. [Workflow lifecycle and rollout](WORKFLOWS.md).
+
+## Workflow quota boundaries, project execution and restore — 2026-12-11
+
+From 99 saved definitions, three concurrent HTTPS requests filled the last slot and returned two quota conflicts. At 499 seeded terminal runs, a local Phi3 run completed and brought history to 500. Two further attempts each received a single SSE quota error. Deleting one terminal run allowed a replacement to complete. Ten pages of 50 summaries returned the exact 500 expected IDs without duplicates. Page 11 returned HTTP 400. [Quota boundary evidence](../output/verification/workflow-quota-boundaries-kind-live.json).
+
+A project owner streamed Phi3 output, retrieved the same result from history, archived the project during a second run and cancelled that run. A second owner could neither read nor cancel it. Archive guards rejected edits, new execution and deletion. The verifier restored and deleted the fixture project. Both acceptance runs removed their test accounts and preserved PVC and Secret identities. The successful execution used a loaded model after an earlier attempt exceeded the deployed 30-second deadline. [Project evidence](../output/verification/workflow-project-kind-live.json).
+
+The pre-migration MongoDB archive restored into an isolated, disposable container. All 16 collections validated, and both Workflow collections matched the recorded hashes and their original 5 definition and 8 run indexes. The archive contained zero documents, so populated-data recovery remains open. [Restore evidence](../output/verification/workflow-backup-restore-20261211.json).
+
+The current backend source also passed the 30-second deadline and 256 KiB output checks against an isolated HTTP provider fixture and real MongoDB. The NDJSON parser now preserves UTF-8 characters split across network reads. At exactly 262,144 bytes the stream matched stored output. One extra byte produced `WORKFLOW_OUTPUT_LIMIT`. The timeout retained the partial output, both failures closed the upstream connection, and the next run succeeded. The backend builds with the pinned Mongoose 9.13.4 dependency after correcting record ID, query and schema types. Backend lint and all 717 tests across 90 suites passed. The local kind rollout replaced the Mongoose 8.24.7 backend with `workflow-utf8-20261211` running 9.13.4. The runtime image matched the built manifest. All 16 collection counts, both Workflow index inventories and seven PVC/Secret identities matched before and after rollout. Both HTTPS acceptance runs passed again on the new image. The production dependency audit returned three moderate findings and zero high or critical findings. [Rollout evidence](../output/verification/workflow-utf8-kind-rollout.json). [Runtime limits](../output/verification/workflow-provider-limits-live.json).
+
+## Workflow quotas deployed to local kind — 2026-12-11
+
+The local kind backend now runs `workflow-quota-20261211` with both unique owner/slot indexes. The rollout drained the old writer, backed up MongoDB and created the indexes. Its final image check failed because Kubernetes reported the OCI index digest. A read-only postcheck traced that index to the built amd64 manifest and config, confirmed the backend was Ready, and verified the indexes and the identities of the Deployment, PVCs and Secrets. Both Workflow collections contained zero records before and after migration. The backup passed checksum and decompression checks. The subsequent restore drill is recorded above. [Rollout](../output/verification/workflow-quota-rollout-20261211.json) · [Postcheck](../output/verification/workflow-quota-rollout-postcheck-20261211.json).
+
+Through the deployed HTTPS API, a user created, listed and read a definition. MongoDB assigned slot 0, which the API omitted from its responses. A second user received 404 on read and delete. Owner deletion released the slot, and the verifier removed both test accounts. The production backend dependency audit reported three moderate findings and zero high or critical findings. [Authenticated API result](../output/verification/workflow-quota-kind-live-20261211.json).
 
 ## Workflow quota image and rollout preflight — 2026-12-11
 
@@ -62,13 +208,6 @@ Added an explicit review/apply migration for historical collections without surv
 
 Seven contract tests pass, including the 10,000-vector boundary, overflow, malformed pages, datastore failures, changed reviews, foreign ownership and registry conflicts. The migration deletes no vectors, but enrollment permits later orphan cleanup. Maintenance and rollback limitations are documented in docs/RAG_VECTOR_CLEANUP.md. No existing application collections were enrolled. Populated real-Mongo/Chroma acceptance remains outstanding; the previous live inventory was empty. The master-platform goal remains active.
 
-title: KFive AI completion plan
-status: active
-updated: 2026-11-25
----
-
-# KFive AI completion plan
-
 The scope is the remaining master-platform roadmap, completed in verified slices. `ROADMAP.md` and `STATUS.md` are the canonical feature-state records. Obsidian links this plan and records checkpoints; it is not a second code workspace.
 
 ## Completed slice: local-kind repository importer isolation
@@ -114,7 +253,7 @@ Current deployment state (2026-12-01): current-source backend/importer and front
 
 - [ ] Phase 9 — Agent Runtime: the local single-replica critical path is Implemented after real production-browser Ollama success/cancel, Mongo history/deletion, and backend-restart persistence passed. Overall Agents remain Experimental: tools and approvals are not implemented, and execution coordination/retention enforcement remain process-local without distributed, remote, or Kubernetes acceptance.
 
-- [ ] Phase 10 — Experimental Workflows: the local single-replica critical path is Implemented for the server-validated fixed `Input -> Prompt -> LLM -> Output` graph after real production-browser Ollama success/cancel, Mongo history/deletion, and backend-restart persistence passed. Overall state remains Experimental: this is not a general automation engine, and additional nodes, project/archive live acceptance, distributed coordination, remote providers, and Kubernetes remain pending. Execution is one process-local run per owner; atomic 500-run retention now passes source and isolated multi-process Mongo acceptance; authenticated full-quota run-route/deletion/restart acceptance also passes, while rollout remains pending. Atomic 100-definition admission now passes source and isolated multi-process Mongo acceptance, and authenticated API/restart acceptance now passes; coordinated deployment remains pending. Workflow and Agent leases remain separate rather than a shared GPU job queue.
+- [ ] Phase 10 — **Experimental Workflows**. Real browser tests cover the fixed `Input -> Prompt -> LLM -> Output` graph, including Ollama completion and cancellation, saved history, deletion, and backend restart. Atomic owner quotas for 100 definitions and 500 runs passed isolated multi-process MongoDB and authenticated API checks. Local kind HTTPS checks reached both quota limits, verified slot reuse, streamed and stored a project run with Phi3, and exercised owner-only cancellation after archive. Two isolated API processes sharing MongoDB passed owner admission, peer cancellation, lease expiry and stale-executor recovery. The local kind backend still runs the earlier single-replica image. Cross-process coordination of project changes, additional node types and remote provider acceptance remain open.
 
 - [ ] Phase 11 — AI Engineering Lab: Dataset Lab's core browser/auth/MongoDB/filesystem lifecycle, restart persistence, archive behavior, scope separation, and second-user isolation passed live; hostile-resource tests and several requested analysis/ML features remain. Fixed-suite Model Benchmarks now also pass native host-Ollama/NVIDIA observation, compatible-run browser comparison/export, second-user isolation, queued and in-flight crash recovery, and complete datastore/API/worker restart persistence. Separate live provider-fixture checks pass the real 180-second timeout, UTF-8 output boundary, two-worker serialization, 100-record retention, and concurrent owner admission. Local real-datastore lease/executor expiry, checkpoint takeover, stale-fence rejection, and HTTP-stream abort now pass controlled acceptance. Separate production workers also pass same-host checkpoint SIGKILL recovery and SIGSTOP/stale-resume rejection through the default queue/reconciler. Container GPU/bridge, external-provider, cross-host partition/timing/failover and Redis rollback/restore acceptance, and distributed project coordination remain. The 100-run retention quota now passes eight-process admission and authenticated API/restart acceptance; the local-kind rollout drained legacy writers and installed the enforcing index; broader rollout still requires that gate. Notebook Mode has authenticated editing, durable Mongo/BullMQ runs, a portless opt-in broker, disposable Python execution, removal-before-independent-verification, cancellation, history, worker health/lease controls, and locally executed restart persistence. The selected Notebook Python graph now has a 52-package wheel-hash lock, and execution uses immutable image IDs; both images pass all 68 image tests. The required AppArmor canary still fails at a host Docker exec profile transition. The phase remains Experimental pending functioning AppArmor-host acceptance, horizontal fencing, remote/Kubernetes proof, and broader worker/browser coverage. ML experiments/training, Python/AI dataset transformations, and a general shared GPU queue remain Planned.
 
@@ -143,7 +282,7 @@ Completion requires behavior, focused regression, build/lint as applicable, and 
 
 ## Active next work
 
-The November 25 current-source backend/importer rollout and additive quota-index migration passed local runtime acceptance; the November 30 frontend build is deployed. Real Chrome login on HTTP `kfive.local` is blocked by missing secure-context APIs. Implement trusted local HTTPS with matching public origin/CORS and rerun the deployed browser verifier before claiming updated UI acceptance. Preserve data and auth protections. Continue opt-in RAG/Benchmark worker deployment, Notebook hardened execution, and all remaining phase requirements. Approved external-provider resources and remote-host acceptance remain unavailable; full platform completion remains active.
+Local kind HTTPS quota boundaries, project execution and archived-project cancellation passed. All ten history pages passed in local kind. The isolated compiled backend passed provider deadline and output-byte checks. The current backend is deployed and verified in local kind. The next Workflow implementation slice is owner-scoped execution coordination and cancellation across backend replicas. The current execution lease and abort controller live in one process. The local HTTPS browser, durable RAG and Benchmark worker checkpoints below cover earlier deployment work. Notebook host isolation and remote cluster/provider acceptance remain open.
 
 ### RAG implementation in progress — 2026-11-21
 

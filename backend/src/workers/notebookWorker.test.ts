@@ -70,6 +70,25 @@ describe('NotebookWorkerRuntime', () => {
     expect(current.repository.interrupt).toHaveBeenCalledWith(runId, 'worker-one', 'NOTEBOOK_WORKER_INTERRUPTED', now);
   });
 
+  it.each(['shutdown', 'lease-lost'] as const)('skips execution when %s arrives during the claim', async reason => {
+    const current = fixture();
+    const processing = current.runtime.process({ id: `notebook-${runId}`, name: 'execute', data: { runId } });
+    current.runtime.stop(reason);
+    await expect(processing).rejects.toThrow('authority');
+    expect(current.executor.execute).not.toHaveBeenCalled();
+    expect(current.repository.interrupt).toHaveBeenCalledWith(runId, 'worker-one',
+      reason === 'shutdown' ? 'NOTEBOOK_WORKER_SHUTDOWN' : 'NOTEBOOK_WORKER_LEASE_LOST', now);
+  });
+
+  it('aborts bootstrap cleanup and prevents the canary after lease loss', async () => {
+    const current = fixture();
+    const checking = current.runtime.selfCheck();
+    current.runtime.stop('lease-lost');
+    await expect(checking).rejects.toThrow();
+    expect(current.executor.reapOwnedContainers).toHaveBeenCalledWith(expect.objectContaining({ aborted: true }));
+    expect(current.executor.execute).not.toHaveBeenCalled();
+  });
+
   it('never commits a result after the worker loses its global lease', async () => {
     const current = fixture();
     let finish: ((value: NotebookExecutionResult) => void) | undefined;
@@ -107,7 +126,7 @@ describe('NotebookWorkerRuntime', () => {
     expect(current.executor.reapOwnedContainers).toHaveBeenCalled();
     expect(current.executor.execute).toHaveBeenCalledWith(expect.objectContaining({
       runId: expect.stringMatching(/^[a-f0-9]{24}$/), cells: [expect.objectContaining({ id: 'self_check' })],
-    }));
+    }), expect.any(AbortSignal));
   });
 
   it('does not self-certify a failed canary', async () => {

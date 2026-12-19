@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "finishedAt": "2026-12-17T14:42:11.651Z",
+  "fault": "injected at Mongoose collection.insertOne boundary",
+  "acknowledgedByReadback": 2,
+  "delayedInsertStatus": 503,
+  "delayedInsertDownloadMatched": true,
+  "retainedRecords": 3
+}

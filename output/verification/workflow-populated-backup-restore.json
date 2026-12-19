@@ -1,0 +1,48 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-16T04:08:41.876Z",
+  "image": "sha256:b6421fd6d1c5ded6377b397d8983e2f82e2100dc5123332dcfda2065a472be5b",
+  "sourceContainerRemoved": true,
+  "archive": {
+    "bytes": 1645,
+    "sha256": "1f7c1c15725450726eefd582dbdd6bc1f9910923ea5a25b295cacfa36cef07cd"
+  },
+  "targetContainerRemoved": true,
+  "restored": {
+    "workflowruns": {
+      "documents": 3,
+      "matchedBsonHash": "0d4262c2f18c568f43eb2c0558007e36",
+      "indexesMatched": [
+        "_id_",
+        "ownerId_1",
+        "ownerId_1_projectId_1_createdAt_-1",
+        "ownerId_1_workflowId_1_createdAt_-1",
+        "projectId_1",
+        "status_1",
+        "status_1_updatedAt_1",
+        "workflow_run_active_owner_unique_v1",
+        "workflow_run_owner_quota_slot_unique_v1",
+        "workflowId_1"
+      ]
+    },
+    "workflows": {
+      "documents": 3,
+      "matchedBsonHash": "b0b4256ba6c9a4b5e3ac4b130880c5b5",
+      "indexesMatched": [
+        "_id_",
+        "ownerId_1",
+        "ownerId_1_projectId_1_updatedAt_-1",
+        "ownerId_1_updatedAt_-1",
+        "projectId_1",
+        "workflow_owner_quota_slot_unique_v1"
+      ]
+    }
+  },
+  "checks": [
+    "Restored both owners, project and workspace references, legacy slotless records, immutable prior revision, Unicode output and ordered run history.",
+    "The restored project definition retained the admitted run ID as its private admission version.",
+    "Both owner/quota-slot indexes rejected duplicates. The active owner index blocked a second run while queued and cancel-requested, then admitted it after terminalization.",
+    "Removing the exact probe and restoring the queued fixture reproduced both original collection BSON hashes and full index inventories."
+  ],
+  "finishedAt": "2026-12-16T04:08:48.824Z"
+}

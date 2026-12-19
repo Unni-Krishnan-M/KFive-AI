@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "finishedAt": "2026-12-17T05:35:55.794Z",
+  "capacityBytes": 1048576,
+  "failedUploadBytes": 1639206,
+  "error": "DATASET_STORAGE_FULL",
+  "statusCode": 507,
+  "partialFiles": 0,
+  "previousFileMatched": true,
+  "subsequentUploadSucceeded": true,
+  "metadataRepository": "in-memory"
+}

@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-16T04:56:37.661Z",
+  "checks": [
+    "Deletion completed after the executor read the definition and before its provisional insert. Admission returned one SSE conflict, made zero provider calls and left no retained run.",
+    "Deletion paused after seeing no history. A peer published a run and reached the provider. The stale delete and fresh edit/delete requests received conflicts. History was readable after completion, and removing it allowed the definition to be deleted. Both quota slots were reusable.",
+    "A stale edit received a conflict after admission, even after execution finished. An edit that won before insertion invalidated the old run snapshot. A new request executed the edited revision.",
+    "Before publication, the provisional row blocked definition mutations but stayed absent from list, detail, cancel and delete routes. Peer recovery preserved fresh provisional rows and reaped individually aged fixtures. A suspended writer could not resurrect its row. SIGKILL before publication and a fresh API process also allowed exact slot reuse and preserved replacement history. Neither abandoned execution reached the provider.",
+    "Archive won after initial validation and suppressed the provider call and history. After restore, an admission ordered before a second archive completed once and remained readable.",
+    "Exact fixture container, network and scratch directory removed; Docker volume inventory preserved"
+  ],
+  "mongoImage": "sha256:c53852c00c23ca9f23fc39690350ffa9a80e3642fe8f96879726d8da0abe80a7",
+  "finishedAt": "2026-12-16T04:56:48.223Z"
+}

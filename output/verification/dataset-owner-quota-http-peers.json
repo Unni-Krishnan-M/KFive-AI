@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "finishedAt": "2026-12-17T05:45:43.234Z",
+  "startingLegacyRecords": 99,
+  "concurrentWriters": 2,
+  "admitted": 1,
+  "rejectedStatus": 409,
+  "rejectedCode": "DATASET_LIMIT_REACHED",
+  "competingSlot": 99,
+  "raceStatuses": [
+    201,
+    409
+  ],
+  "restartedDownloadVerified": true,
+  "otherOwnerAdmitted": true,
+  "replacementAfterDeletion": true,
+  "ownerRecords": 100,
+  "totalFiles": 101
+}

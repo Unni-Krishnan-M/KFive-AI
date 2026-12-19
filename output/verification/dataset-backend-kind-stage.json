@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "checkedAt": "2026-12-17T14:46:45Z",
+  "node": "kfive-control-plane",
+  "candidate": "kfive-ai-backend:dataset-recovery-20261217",
+  "platformManifest": "sha256:4dbc35a30bc5e8095de594a97a5c2dab06704062941776c0cb113f9d739cdd65",
+  "configDigest": "sha256:87ffa74cdc6cf8a21e0f0fe190ff8e5f5a751877afb0feabfdf4ad38276c0ec5",
+  "runningImage": "kfive-ai-backend:workflow-utf8-20261211",
+  "readyReplicas": 1,
+  "deploymentUID": "b640504c-bb43-497e-948d-4b5a78f583ed"
+}

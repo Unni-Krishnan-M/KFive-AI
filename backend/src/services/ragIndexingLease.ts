@@ -32,7 +32,7 @@ export class RagIndexingLease {
   ownershipFilter(claim: Pick<RagIndexingClaim, 'sourceId' | 'token'>) {
     this.validateId(claim.sourceId);
     if (!/^[a-f\d-]{36}$/.test(claim.token)) throw new Error('Invalid indexing lease token');
-    return { _id: claim.sourceId, status: 'indexing', 'indexingLease.token': claim.token,
+    return { _id: claim.sourceId, status: 'indexing' as const, 'indexingLease.token': claim.token,
       $expr: { $gt: ['$indexingLease.expiresAt', '$$NOW'] } };
   }
 

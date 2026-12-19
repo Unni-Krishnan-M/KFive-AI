@@ -15,7 +15,7 @@ const definition = {
     { id: 'llm-to-output', source: 'llm', target: 'output' },
   ],
 };
-const value = { workflowId: new mongoose.Types.ObjectId('64b000000000000000000201'), workflowSnapshot: { name: 'Quota fixture', schemaVersion: 1, revision: 1, definition }, input: 'fixture', status: 'queued', output: '', outputBytes: 0, outputTruncated: false, timeline: [], queuedAt: new Date() };
+const value = { workflowId: new mongoose.Types.ObjectId('64b000000000000000000201'), workflowSnapshot: { name: 'Quota fixture', schemaVersion: 1, revision: 1, definition }, input: 'fixture', status: 'succeeded', output: '', outputBytes: 0, outputTruncated: false, timeline: [], queuedAt: new Date() };
 if (process.argv.includes('--child')) {
   process.once('message', async ({ ownerId }) => {
     try {
@@ -30,7 +30,10 @@ if (process.argv.includes('--child')) {
     } catch (error) { await mongoose.disconnect(); process.send({ error: error.message }); process.disconnect(); process.exitCode = 1; }
   });
 } else {
-  a.deepEqual(process.argv.slice(2), ['--allow-live-test']);
+  const [allow, mode, ...extra] = process.argv.slice(2);
+  a.equal(allow, '--allow-live-test'); a.ok([undefined, '--provider-limits', '--two-apis', '--definition-races'].includes(mode)); a.equal(extra.length, 0);
+  const providerLimits = mode === '--provider-limits', definitionRaces = mode === '--definition-races';
+  const twoApis = mode === '--two-apis' || definitionRaces;
   const nonce = crypto.randomBytes(8).toString('hex'), label = `kfive-workflow-run-quota-${nonce}`;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), label)), children = new Set();
   const report = { status: 'RUNNING', startedAt: new Date().toISOString(), checks: [] };
@@ -60,6 +63,22 @@ if (process.argv.includes('--child')) {
       AI_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://127.0.0.1:1', JWT_SECRET: crypto.randomBytes(48).toString('hex'), JWT_REFRESH_SECRET: crypto.randomBytes(48).toString('hex') });
     await mongoose.connect(process.env.MONGODB_URL, { autoIndex: false });
     const db = mongoose.connection.db, collection = db.collection('workflowruns');
+    const activeIndex = require('./migrations/20261211-workflow-active-owner-index.cjs');
+    if (providerLimits || twoApis) {
+      a.equal((await activeIndex.migrate(db, true)).valid, true);
+      await require('./migrations/20261210-workflow-quota-index.cjs').migrate(db, true);
+      await require('./migrations/20261210-workflow-run-quota-index.cjs').migrate(db, true);
+      const { withLocalProvider, exerciseLimits } = require('./workflow-provider-limit-acceptance.cjs');
+      await withLocalProvider(async fixture => {
+        const { verify } = require('./workflow-quota-api-acceptance.cjs');
+        let exercise = exerciseLimits;
+        if (definitionRaces) exercise = require('./workflow-definition-races.cjs').exercise;
+        else if (twoApis) exercise = require('./workflow-two-api-acceptance.cjs').exerciseCoordination;
+        await verify({ scratch, definition, db, twoApis, definitionRaces, exercise: context => exercise(context, fixture, report) });
+      });
+      report.status = 'PASS';
+      return;
+    }
     const ownerId = new mongoose.Types.ObjectId(), otherOwner = new mongoose.Types.ObjectId();
     const legacy = Array.from({ length: 496 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), ...value, ownerId, ...(i % 2 ? { projectId: new mongoose.Types.ObjectId() } : {}) }));
     await collection.insertMany(legacy);
@@ -68,8 +87,24 @@ if (process.argv.includes('--child')) {
     a.equal((await migrate(db)).valid, false);
     await a.rejects(repository.create({ ...value, ownerId: String(ownerId) }), /quota index/);
     a.equal((await migrate(db, true)).valid, true); a.equal((await migrate(db, true)).valid, true);
+    a.equal((await activeIndex.migrate(db)).valid, false);
+    await a.rejects(repository.create({ ...value, ownerId: String(ownerId) }), /index/i);
+    const conflictingOwner = new mongoose.Types.ObjectId();
+    const overlapping = ['running', 'cancel-requested'].map(status => ({
+      _id: new mongoose.Types.ObjectId(), ...value, ownerId: conflictingOwner, status,
+    }));
+    await collection.insertMany(overlapping);
+    a.equal((await activeIndex.migrate(db)).conflictingOwners, 1);
+    await a.rejects(activeIndex.migrate(db, true), /multiple active/i);
+    a.equal((await activeIndex.migrate(db)).valid, false);
+    a.deepEqual(await collection.find({ ownerId: conflictingOwner }).toArray(), overlapping);
+    a.equal((await collection.deleteMany({ ownerId: conflictingOwner, _id: { $in: overlapping.map(row => row._id) } })).deletedCount, 2);
+    a.equal((await activeIndex.migrate(db, true)).valid, true);
+    a.equal((await activeIndex.migrate(db)).valid, true);
+    a.equal((await activeIndex.migrate(db, true)).valid, true);
     a.deepEqual(await collection.find({ ownerId }).toArray(), legacy);
     report.checks.push('Missing index fails closed; read-only inspection and idempotent additive index migration preserve 496 legacy run snapshots across project/global scopes');
+    report.checks.push('Active owner migration detected one conflicting legacy owner and refused installation without changing either active history. Removing the two isolated conflicting fixtures allowed repeatable installation.');
     const batches = await Promise.allSettled(Array.from({ length: 8 }, () => contend(String(ownerId))));
     for (const batch of batches) if (batch.status === 'rejected') throw batch.reason;
     const results = batches.flatMap(batch => batch.value);
@@ -79,13 +114,15 @@ if (process.argv.includes('--child')) {
     a.deepEqual(admitted.map(row => row.quotaSlot).sort((x, y) => x - y), [496, 497, 498, 499]);
     a.deepEqual(await collection.find({ _id: { $in: legacy.map(row => row._id) } }).toArray(), legacy);
     const deletedSlot = admitted[0].quotaSlot;
-    a.equal(await repository.deleteTerminalByOwnerWorkflowAndId(String(ownerId), String(value.workflowId), String(admitted[0]._id)), null);
     await a.rejects(repository.create({ ...value, ownerId: String(ownerId) }), { code: 'WORKFLOW_RUN_LIMIT_REACHED' });
-    await repository.transition(String(ownerId), String(admitted[0]._id), ['queued'], { status: 'interrupted' });
     a.ok(await repository.deleteTerminalByOwnerWorkflowAndId(String(ownerId), String(value.workflowId), String(admitted[0]._id)));
     const replacement = await repository.create({ ...value, ownerId: String(ownerId) });
     a.equal((await collection.findOne({ _id: replacement._id })).quotaSlot, deletedSlot);
-    await repository.create({ ...value, ownerId: String(otherOwner) });
+    const activeDefinition = await db.collection('workflows').insertOne({
+      name: value.workflowSnapshot.name, ownerId: otherOwner, definition, schemaVersion: 1, revision: 1,
+    });
+    const active = await repository.create({ ...value, ownerId: String(otherOwner), workflowId: activeDefinition.insertedId, status: 'queued' });
+    a.equal(await repository.deleteTerminalByOwnerWorkflowAndId(String(otherOwner), String(activeDefinition.insertedId), String(active._id)), null);
     a.equal(await collection.countDocuments({ ownerId }), 500); a.equal(await collection.countDocuments({ ownerId: otherOwner }), 1);
     report.checks.push('Eight independent production-repository processes: exactly four admissions and 28 quota rejections; active deletion refused without freeing capacity; terminal deletion releases one slot; another owner has independent capacity');
     await mongoose.disconnect(); docker('restart', container); await mongoose.connect(process.env.MONGODB_URL, { autoIndex: false });
@@ -106,10 +143,13 @@ if (process.argv.includes('--child')) {
         if (network) { a.equal(JSON.parse(docker('network', 'inspect', network))[0].Labels['kfive.acceptance'], nonce); docker('network', 'rm', network); }
         a.equal(docker('ps', '-aq', '--filter', `label=kfive.acceptance=${nonce}`), '');
         if (beforeVolumes) a.deepEqual(volumes(), beforeVolumes);
-        report.checks.push('Exact fixture container/network removed; Docker volume inventory preserved');
+        fs.rmSync(scratch, { recursive: true });
+        report.checks.push('Exact fixture container, network and scratch directory removed; Docker volume inventory preserved');
       } catch (error) { report.status = 'FAIL'; report.cleanupError = error.message; process.exitCode = 1; }
       report.finishedAt = new Date().toISOString();
-      fs.writeFileSync(path.join(__dirname, '../output/verification/workflow-run-quota-live.json'), JSON.stringify(report, null, 2) + '\n');
+      const filename = definitionRaces ? 'workflow-definition-races-live.json' : twoApis ? 'workflow-two-api-live.json'
+        : providerLimits ? 'workflow-provider-limits-live.json' : 'workflow-run-quota-live.json';
+      fs.writeFileSync(path.join(__dirname, '../output/verification', filename), JSON.stringify(report, null, 2) + '\n');
       console.log(JSON.stringify(report, null, 2));
     }
   })();

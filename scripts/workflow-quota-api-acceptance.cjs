@@ -6,25 +6,30 @@ const { fork } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const mongoose = require('mongoose');
 
-// Compiled production middleware/routes/services; no provider, queue worker or
-// background execution is started for this definition-only acceptance cell.
+// Each fixture replica loads the compiled production app with the same database and token keys.
 if (process.argv.includes('--api')) {
   (async () => {
     await mongoose.connect(process.env.MONGODB_URL, { autoIndex: false });
     const { createApp } = require('../backend/dist/app');
     const { getEnvironment } = require('../backend/dist/config/environment');
-    const server = createApp(getEnvironment()).listen(0, '127.0.0.1', () => process.send({ port: server.address().port }));
+    if (process.argv.includes('--definition-races')) require('./workflow-definition-races.cjs').installBarriers();
+    const recovered = process.argv.includes('--recover-workflows')
+      ? await require('../backend/dist/services/workflowRunService').workflowRunService.recoverInterrupted()
+      : undefined;
+    const server = createApp(getEnvironment()).listen(0, '127.0.0.1', () => process.send({ port: server.address().port, recovered }));
     process.once('SIGTERM', async () => {
       server.close(); server.closeAllConnections(); await mongoose.disconnect(); process.exit(0);
     });
   })().catch(() => { console.error('Workflow acceptance app failed'); process.exit(1); });
 }
 
-exports.verify = async function verify({ scratch, definition, db, runQuota = false }) {
+function fixtureApi(scratch, recoverWorkflows, definitionRaces) {
   let api, base;
   async function start() {
     const fd = fs.openSync(path.join(scratch, 'workflow-api.log'), 'a', 0o600);
-    api = fork(__filename, ['--api'], { cwd: scratch, env: process.env, stdio: ['ignore', fd, fd, 'ipc'] });
+    const args = recoverWorkflows ? ['--api', '--recover-workflows'] : ['--api'];
+    if (definitionRaces) args.push('--definition-races');
+    api = fork(__filename, args, { cwd: scratch, env: process.env, stdio: ['ignore', fd, fd, 'ipc'] });
     fs.closeSync(fd);
     const message = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error('Workflow API startup timeout')), 30000);
@@ -33,21 +38,31 @@ exports.verify = async function verify({ scratch, definition, db, runQuota = fal
       api.once('exit', () => { clearTimeout(timer); reject(Error('Workflow API exited during startup')); });
     });
     a.ok(Number.isInteger(message.port)); base = `http://127.0.0.1:${message.port}/api/v1`;
+    return message.recovered;
   }
-  async function stop() {
+  async function stop(signal = 'SIGTERM') {
     if (!api || api.exitCode !== null || api.signalCode !== null) return;
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { api.kill('SIGKILL'); reject(Error('Workflow API shutdown timeout')); }, 10000);
-      api.once('exit', () => { clearTimeout(timer); resolve(); }); api.kill('SIGTERM');
+      api.once('exit', () => { clearTimeout(timer); resolve(); }); api.kill(signal);
     });
   }
-  async function request(route, token, method = 'GET', body) {
-    const response = await fetch(base + route, { method, signal: AbortSignal.timeout(15000),
+  async function request(route, token, method = 'GET', body, timeoutMs = 15000) {
+    const response = await fetch(base + route, { method, signal: AbortSignal.timeout(timeoutMs),
       headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const contentType = response.headers.get('content-type') || '';
     return { status: response.status, contentType, body: contentType.includes('text/event-stream') ? await response.text() : await response.json() };
   }
+  function pause() { a.ok(api?.kill('SIGSTOP')); }
+  function resume() { a.ok(api?.kill('SIGCONT')); }
+  return { start, stop, request, pause, resume, get pid() { return api.pid; } };
+}
+
+exports.verify = async function verify({ scratch, definition, db, runQuota = false, exercise, twoApis = false, definitionRaces = false }) {
+  const first = fixtureApi(scratch, twoApis, definitionRaces);
+  const second = twoApis ? fixtureApi(scratch, true, definitionRaces) : undefined;
+  const { start, stop, request } = first;
   async function register() {
     const nonce = randomBytes(8).toString('hex');
     const result = await request('/auth/register', null, 'POST', { username: `wf_${nonce}`, email: `wf-${nonce}@example.invalid`, password: `Kf!${randomBytes(24).toString('base64url')}`, firstName: 'Workflow', lastName: 'Acceptance' });
@@ -58,6 +73,8 @@ exports.verify = async function verify({ scratch, definition, db, runQuota = fal
   try {
     await start(); const owner = await register(), stranger = await register();
     const value = { name: 'API quota fixture', description: '', definition };
+    if (second) await second.start();
+    if (exercise) return await exercise({ request, owner, stranger, value, db, scratch, apis: [first, second] });
     if (runQuota) {
       const create = await request('/workflows', owner.token, 'POST', value); a.equal(create.status, 201);
       const workflowId = create.body.data.workflow.id, route = `/workflows/${workflowId}/runs`;
@@ -124,5 +141,7 @@ exports.verify = async function verify({ scratch, definition, db, runQuota = fal
     a.equal(await db.collection('workflows').countDocuments({ ownerId: owner.id }), 100);
     a.deepEqual(await db.collection('workflows').find({ _id: { $in: legacy.map(row => row._id) } }).toArray(), legacy);
     return 'Compiled production app with real registration/access-token middleware: concurrent 100-definition boundary returns one 201/three WORKFLOW_LIMIT_REACHED 409s, missing auth 401, second-owner read/delete 404 and separate list/capacity, private slot omission, API restart persistence and deletion/reuse; all 99 legacy records unchanged';
-  } finally { await stop(); }
+  } finally {
+    try { await second?.stop(); } finally { await stop(); }
+  }
 };

@@ -1,0 +1,176 @@
+{
+  "status": "FAIL",
+  "startedAt": "2026-12-11T08:32:06.475Z",
+  "image": "kfive-ai-backend:workflow-quota-20261211",
+  "checks": [
+    "Old backend drained; private Mongo backup saved; both additive indexes valid; Workflow record hashes unchanged"
+  ],
+  "backendUid": "b640504c-bb43-497e-948d-4b5a78f583ed",
+  "protectedBefore": [
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "backend-logs",
+      "uid": "0afa2a7e-efbf-4b38-ad03-5b162941db23"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "backend-uploads",
+      "uid": "fc76e355-a73f-4b59-852a-0e0a0d23582a"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "chromadb-data",
+      "uid": "15669acc-da15-444f-a3f8-163c7b33f4c6"
+    },
+    {
+      "kind": "Secret",
+      "name": "kfive-local-tls",
+      "uid": "5a54dc48-2dd4-4942-a6e0-19c64c97da4e"
+    },
+    {
+      "kind": "Secret",
+      "name": "kfive-secrets",
+      "uid": "14fe2aa3-2bc2-4d9c-b40d-9afcd9da1c51"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "mongodb-data",
+      "uid": "8b7118aa-15fb-4d1d-b4ca-59e3ed3d6f7b"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "redis-data",
+      "uid": "1e02c323-f984-43fe-9072-3d4e6960351f"
+    }
+  ],
+  "before": {
+    "database": "kfive_ai",
+    "collections": {
+      "workflows": {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "workflowruns": {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      }
+    },
+    "active": {
+      "workflowruns": 0,
+      "agentruns": 0,
+      "benchmarkruns": 0,
+      "notebookruns": 0,
+      "coderuns": 0,
+      "ragsources": 0
+    }
+  },
+  "builtManifest": "sha256:dc51514763e317ff5688f1f0a2d2b6fda4692e47ca2f7846828732e788e806b6",
+  "imageManifest": "sha256:dc51514763e317ff5688f1f0a2d2b6fda4692e47ca2f7846828732e788e806b6",
+  "imageConfig": "sha256:c6681973d761e5d7d2196890e8cdc1ac6cf22c054463f1839e934262645b0c7f",
+  "imported": {
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "config": {
+      "mediaType": "application/vnd.oci.image.config.v1+json",
+      "digest": "sha256:c6681973d761e5d7d2196890e8cdc1ac6cf22c054463f1839e934262645b0c7f",
+      "size": 9704
+    },
+    "layers": [
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:a8ac7f6c67abc236e4c745052c404112b8fab6fe8ac3a329d1ef3b867ad67c71",
+        "size": 28232655
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:cea7eb9bbe80eabf8356efb28b3796ab904f36a32049aeb6b435920ca93f9285",
+        "size": 3314
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:51c53f95c2cae3d00dfc0350297c92dea913fe129ec38b8deb8313e5f3e0297d",
+        "size": 49938210
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:3cddab114edadc7cf5a7b0b591e59f6312aade3dc4fb68e88aacca5eb1cc1c03",
+        "size": 1712979
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:0282d618b52cd2eb8fcf041e780cd66b15e7ebae519a4054c5d293eae6b6d34f",
+        "size": 447
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:6533bc59bb217b0878e9f3c9bd319fd876fc5bb452a9b8b54f8d9e022083c773",
+        "size": 91
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:cfa1fed13c12c1c1713c92fd72000d64bd39a1b8ee90b5b9c3835a5331e3eebb",
+        "size": 9427065
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:a2044d6a4417ce21225e1531d3f7e386d097d580293d4b0855868c921721ca8d",
+        "size": 817
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:b4182605e0e81cc00a09ef8b6a5d1d9c3283d39841a8bf464c97734ceed8e1cc",
+        "size": 403921
+      },
+      {
+        "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "digest": "sha256:0cf7fdf14853342bd9592f4f2d1f08a2ce6f87610be30bc76c78821007366a38",
+        "size": 1352
+      }
+    ]
+  },
+  "drained": {
+    "database": "kfive_ai",
+    "collections": {
+      "workflows": {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "workflowruns": {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      }
+    },
+    "active": {
+      "workflowruns": 0,
+      "agentruns": 0,
+      "benchmarkruns": 0,
+      "notebookruns": 0,
+      "coderuns": 0,
+      "ragsources": 0
+    }
+  },
+  "backup": {
+    "path": "/home/u26kris05/Projects/KFive-AI/.tmp/workflow-quota-rollout-20261211/mongo-1796977929779.archive.gz",
+    "bytes": 2043,
+    "sha256": "d66dc138f954c5480b9a9a1ed6620f39de6965707d9c5f3c4f6a60bbd2a07d28",
+    "restoreTested": false
+  },
+  "migrations": [
+    {
+      "migration": "workflow_owner_quota_slot_unique_v1",
+      "applied": true,
+      "valid": true,
+      "dataChanged": false
+    },
+    {
+      "migration": "workflow_run_owner_quota_slot_unique_v1",
+      "applied": true,
+      "valid": true,
+      "dataChanged": false
+    }
+  ],
+  "runtimeImageId": "docker.io/library/import-2026-12-11@sha256:453491c2e2a2a9ac21abce0078b06ec716ddb11802b8349f055fadb224882a35",
+  "error": "Runtime must match built image identity",
+  "backendWasStopped": true,
+  "finishedAt": "2026-12-11T08:32:18.399Z"
+}

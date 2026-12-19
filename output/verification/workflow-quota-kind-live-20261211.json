@@ -1,0 +1,21 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-11T08:35:02.060Z",
+  "checks": [
+    "Authenticated HTTPS create/read/list use private atomic slot; second owner cannot read or delete",
+    "Owner deletion releases the slot",
+    "Exact fixture accounts removed; PVC and Secret identities unchanged"
+  ],
+  "fixtures": [
+    {
+      "id": "6b1bb5b628c8dd974162c5f7",
+      "email": "kind-workflow-owner-1496bdb90629d1dc@example.invalid"
+    },
+    {
+      "id": "6b1bb5b628c8dd974162c5fb",
+      "email": "kind-workflow-other-1c5079b373e1f17c@example.invalid"
+    }
+  ],
+  "workflowId": "6b1bb5b728c8dd974162c602",
+  "finishedAt": "2026-12-11T08:35:07.465Z"
+}

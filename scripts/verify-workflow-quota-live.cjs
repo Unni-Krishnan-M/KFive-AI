@@ -79,7 +79,7 @@ if (process.argv.includes('--child')) {
     a.deepEqual(admitted.map(row => row.quotaSlot).sort((x, y) => x - y), [96, 97, 98, 99]);
     a.deepEqual(await collection.find({ _id: { $in: legacy.map(row => row._id) } }).toArray(), legacy);
     const deletedSlot = admitted[0].quotaSlot;
-    await repository.deleteByOwnerAndId(String(ownerId), String(admitted[0]._id));
+    a.ok(await repository.deleteByOwnerAndId(String(ownerId), String(admitted[0]._id), admitted[0]));
     const replacement = await repository.create({ ...value, ownerId: String(ownerId) });
     a.equal((await collection.findOne({ _id: replacement._id })).quotaSlot, deletedSlot);
     await repository.create({ ...value, ownerId: String(otherOwner) });
@@ -102,7 +102,8 @@ if (process.argv.includes('--child')) {
         if (network) { a.equal(JSON.parse(docker('network', 'inspect', network))[0].Labels['kfive.acceptance'], nonce); docker('network', 'rm', network); }
         a.equal(docker('ps', '-aq', '--filter', `label=kfive.acceptance=${nonce}`), '');
         if (beforeVolumes) a.deepEqual(volumes(), beforeVolumes);
-        report.checks.push('Exact fixture container/network removed; Docker volume inventory preserved');
+        fs.rmSync(scratch, { recursive: true });
+        report.checks.push('Exact fixture container, network and scratch directory removed; Docker volume inventory preserved');
       } catch (error) { report.status = 'FAIL'; report.cleanupError = error.message; process.exitCode = 1; }
       report.finishedAt = new Date().toISOString();
       fs.writeFileSync(path.join(__dirname, '../output/verification/workflow-quota-live.json'), JSON.stringify(report, null, 2) + '\n');

@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { getEnvironment } from '@/config/environment';
@@ -26,10 +27,10 @@ export class NotebookRunError extends Error {
 }
 
 export interface NotebookRunRecord {
-  _id: unknown;
-  ownerId: unknown;
-  notebookId: unknown;
-  projectId?: unknown;
+  _id: RecordId;
+  ownerId: RecordId;
+  notebookId: RecordId;
+  projectId?: RecordId;
   notebookRevision: number;
   snapshotSha256: string;
   cells: NotebookCell[];
@@ -124,13 +125,14 @@ export const mongooseNotebookRunRepository: NotebookRunRepository = {
       .lean() as unknown as Promise<NotebookRunRecord | null>;
   },
   async recoverStale(cutoff, at) {
+    const stale = { $or: [{ 'execution.heartbeatAt': { $lt: cutoff } },
+      { 'execution.heartbeatAt': { $exists: false }, updatedAt: { $lt: cutoff } }] };
     const records = await NotebookRunModel.find({ status: { $in: ['running', 'verifying', 'cancel-requested'] },
-      activeOwnerSlot: true, $or: [{ 'execution.heartbeatAt': { $lt: cutoff } },
-        { 'execution.heartbeatAt': { $exists: false }, updatedAt: { $lt: cutoff } }] }).limit(100).lean() as unknown as NotebookRunRecord[];
+      activeOwnerSlot: true, ...stale }).limit(100).lean() as unknown as NotebookRunRecord[];
     let recovered = 0;
     for (const current of records) {
       const updated = await NotebookRunModel.updateOne(
-        { _id: current._id, status: current.status, activeOwnerSlot: true, revision: current.revision },
+        { _id: current._id, status: current.status, activeOwnerSlot: true, revision: current.revision, ...stale },
         { $set: { status: 'interrupted', activeOwnerSlot: false, completedAt: at,
           error: { code: 'NOTEBOOK_WORKER_LOST', message: 'Notebook execution was interrupted safely.' } },
         $unset: { 'execution.runtimeContainerId': 1 }, $inc: { revision: 1 },

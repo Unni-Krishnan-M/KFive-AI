@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { BenchmarkRunModel, BenchmarkRunStatus, BenchmarkTimelineType, BENCHMARK_RETENTION_INDEX, BENCHMARK_RETENTION_LIMIT } from '@/models/BenchmarkRun';
 import { ProjectModel } from '@/models/Project';
 import { AiModel, AiProviderClient, AiUsage } from '@/services/ai/types';
@@ -58,7 +59,7 @@ export interface BenchmarkAggregate {
   medianOutputBytes: number; outputTokens?: number; outputTokensPerSecond?: number;
 }
 export interface BenchmarkRunRecord {
-  _id: unknown; ownerId: unknown; projectId?: unknown; jobId: string; activeOwnerSlot?: boolean; revision: number;
+  _id: RecordId; ownerId: RecordId; projectId?: RecordId; jobId: string; activeOwnerSlot?: boolean; revision: number;
   suite: { id: 'chat-core-v1'; version: 1; promptCount: 3; repetitions: 2; totalCalls: 6 };
   provider?: string; model: { requested: BenchmarkModelIdentity; actual?: BenchmarkModelIdentity }; status: BenchmarkRunStatus;
   results: BenchmarkCallResult[]; completedCalls: number; passedCalls: number; outputBytes: number;
@@ -68,7 +69,9 @@ export interface BenchmarkRunRecord {
   execution?: { fence?: number; leaseOwner?: string; heartbeatAt?: Date; inFlightCallIndex?: number };
   createdAt?: Date; updatedAt?: Date;
 }
-export type BenchmarkRunCreateData = Omit<BenchmarkRunRecord, '_id' | 'createdAt' | 'updatedAt'> & { _id?: string };
+export type BenchmarkRunCreateData = Pick<BenchmarkRunRecord,
+  'ownerId' | 'projectId' | 'jobId' | 'activeOwnerSlot' | 'revision' | 'suite' | 'provider' | 'model' | 'status'
+  | 'results' | 'completedCalls' | 'passedCalls' | 'outputBytes' | 'timeline' | 'queuedAt'> & { _id?: string };
 export type BenchmarkRunChanges = Partial<Omit<BenchmarkRunRecord, '_id' | 'ownerId' | 'projectId' | 'suite' | 'queuedAt' | 'timeline' | 'revision' | 'jobId'>>;
 export interface BenchmarkRunRepository {
   create(value: BenchmarkRunCreateData): Promise<BenchmarkRunRecord>;

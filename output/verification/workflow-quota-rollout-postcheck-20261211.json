@@ -1,0 +1,38 @@
+{
+  "status": "PASS",
+  "observedAt": "2026-12-11T08:33:44.673Z",
+  "runtimeImageId": "docker.io/library/import-2026-12-11@sha256:453491c2e2a2a9ac21abce0078b06ec716ddb11802b8349f055fadb224882a35",
+  "builtManifest": "sha256:dc51514763e317ff5688f1f0a2d2b6fda4692e47ca2f7846828732e788e806b6",
+  "builtConfig": "sha256:c6681973d761e5d7d2196890e8cdc1ac6cf22c054463f1839e934262645b0c7f",
+  "migrations": [
+    {
+      "migration": "workflow_owner_quota_slot_unique_v1",
+      "applied": true,
+      "valid": true,
+      "dataChanged": false
+    },
+    {
+      "migration": "workflow_run_owner_quota_slot_unique_v1",
+      "applied": true,
+      "valid": true,
+      "dataChanged": false
+    }
+  ],
+  "collections": {
+    "workflows": {
+      "count": 0,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "workflowruns": {
+      "count": 0,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  },
+  "protectedIdentitiesPreserved": true,
+  "backup": {
+    "bytes": 2043,
+    "sha256": "d66dc138f954c5480b9a9a1ed6620f39de6965707d9c5f3c4f6a60bbd2a07d28",
+    "restoreTested": false
+  },
+  "note": "Post-rollout read-only verification after original script rejected the valid OCI index digest"
+}

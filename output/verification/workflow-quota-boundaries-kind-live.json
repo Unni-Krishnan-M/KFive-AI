@@ -1,0 +1,28 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-11T10:09:13.195Z",
+  "checks": [
+    "Authenticated HTTPS create/read/list use private atomic slot; second owner cannot read or delete",
+    "From 99 definitions, three concurrent HTTPS creates admitted one and returned two quota conflicts. A second owner created independently and deletion allowed replacement.",
+    "Ten 50-run HTTPS history pages returned all 500 expected IDs exactly once with metadata only. Page 11 returned HTTP 400 with INVALID_WORKFLOW_RUN_INPUT.",
+    "From 499 seeded terminal runs, local Phi3 completed run 500. Two attempts at capacity each returned one SSE quota error. Deleting a terminal run allowed a new successful run and restored the count to 500.",
+    "Owner deletion releases the slot",
+    "Exact fixture accounts removed; PVC and Secret identities unchanged"
+  ],
+  "backend": {
+    "image": "docker.io/library/kfive-ai-backend:workflow-utf8-20261211",
+    "imageID": "docker.io/library/import-2026-12-11@sha256:eae556d64362211c53112990c3c3de3ce993793dc90caa5abe62321851e91c62"
+  },
+  "fixtures": [
+    {
+      "id": "6b1bcbc97dc88718c40c52f1",
+      "email": "kind-workflow-owner-0be58a82c691d21a@example.invalid"
+    },
+    {
+      "id": "6b1bcbca7dc88718c40c52f2",
+      "email": "kind-workflow-other-8044cc170240866f@example.invalid"
+    }
+  ],
+  "workflowId": "6b1bcbca7dc88718c40c52f3",
+  "finishedAt": "2026-12-11T10:09:24.135Z"
+}

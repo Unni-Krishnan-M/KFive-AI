@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { createHash, randomBytes } from 'crypto';
 import { ProjectModel, ProjectActivityType, ProjectStatus } from '@/models/Project';
 import { projectMutationLease } from './projectMutationLease';
@@ -41,8 +42,8 @@ export interface ProjectActivityInput {
 }
 
 export interface ProjectRecord {
-  _id: unknown;
-  ownerId: unknown;
+  _id: RecordId;
+  ownerId: RecordId;
   name: string;
   description: string;
   tags: string[];

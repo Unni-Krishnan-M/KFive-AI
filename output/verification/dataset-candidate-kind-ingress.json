@@ -1,0 +1,11 @@
+{
+  "status": "FAIL",
+  "startedAt": "2026-12-18T03:47:03.536Z",
+  "checks": [],
+  "backend": {
+    "image": "docker.io/library/kfive-ai-backend:workflow-utf8-20261211",
+    "imageID": "docker.io/library/import-2026-12-11@sha256:eae556d64362211c53112990c3c3de3ce993793dc90caa5abe62321851e91c62"
+  },
+  "finishedAt": "2026-12-18T03:47:04.265Z",
+  "error": "Dataset candidate is not deployed\n+ actual - expected\n\n+ 'kfive-ai-backend:workflow-utf8-20261211'\n- 'kfive-ai-backend:dataset-recovery-20261217'\n"
+}

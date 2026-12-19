@@ -1,4 +1,4 @@
-import { Schema, model } from 'mongoose';
+import { type Query, Schema, model } from 'mongoose';
 
 export type ConversationGenerationStatus =
   | 'running'
@@ -62,9 +62,9 @@ const messageSchema = new Schema<ConversationMessage>({
     type: String,
     default: '',
     validate: {
-      validator(this: ConversationMessage, value: string) {
+      validator(this: ConversationMessage | Query<unknown, unknown>, value: string) {
         if (Buffer.byteLength(value, 'utf8') > 256 * 1024) return false;
-        if (this.role !== 'assistant') return value.length > 0;
+        if (!('role' in this) || this.role !== 'assistant') return value.length > 0;
         return value.length > 0 || (this.status !== undefined && this.status !== 'succeeded');
       },
       message: 'Message content is invalid or exceeds 262144 UTF-8 bytes.',

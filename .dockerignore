@@ -12,6 +12,7 @@
 **/logs
 **/uploads
 kfive-backups
+.tmp
 frontend/build_errors*.txt
 *.log
 core

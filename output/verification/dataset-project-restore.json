@@ -1,0 +1,18 @@
+{
+  "projectHash": "4ec196c06d89b64e321cefbe2f8cf4b088d0c1f42d786c1311ebc768e63fa2e4",
+  "records": 103,
+  "legacyRecords": 98,
+  "indexes": 10,
+  "indexHash": "fb7f3a4f66537a4d053306ffb629ea6aa6f98d6d99b6c3df2a230313312280fb",
+  "recordHash": "2086874a0982ab2f602e14b6e63e42d7536cb1301d51e4fdf921924a308d1c6b",
+  "fileHash": "e432224c0dd5244d9d65d0e6906d3b45b23b82f31e1f804bfc448f4ba5c7e35c",
+  "status": "PASS",
+  "finishedAt": "2026-12-17T05:51:02.260Z",
+  "duplicateSlotRejected": true,
+  "fullOwnerRejected": true,
+  "replacementVerified": true,
+  "archivedProjectRecovered": true,
+  "derivedLineageVerified": true,
+  "crossOwnerReadRejected": true,
+  "verifiedDownloads": 103
+}

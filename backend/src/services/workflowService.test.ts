@@ -1,6 +1,7 @@
-import { WorkflowDefinition } from '@/models/Workflow';
+import { WorkflowDefinition, WorkflowModel } from '@/models/Workflow';
+import { WorkflowRunModel } from '@/models/WorkflowRun';
 import {
-  WorkflowError, WorkflowRecord, WorkflowRepository, WorkflowService,
+  WorkflowError, WorkflowRecord, WorkflowRepository, WorkflowService, mongooseWorkflowRepository,
   normalizeWorkflowDefinition, validateWorkflowCreateInput, validateWorkflowUpdateInput,
 } from './workflowService';
 import { ProjectError } from './projectService';
@@ -133,6 +134,36 @@ describe('WorkflowService', () => {
     releaseWorkflowExecutionLease(ownerId, workflowId);
   });
 
+  it('rejects edits when another process has an active run', async () => {
+    const write = jest.fn(repository().updateByOwnerAndId);
+    const service = new WorkflowService(repository({ hasActiveRuns: async () => true, updateByOwnerAndId: write }), jest.fn());
+    await expect(service.update(ownerId, workflowId, { name: 'Blocked' })).rejects.toMatchObject({
+      code: 'WORKFLOW_HAS_ACTIVE_RUNS', statusCode: 409,
+    });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes concurrent mutations from a definition that disappeared', async () => {
+    const find = jest.fn().mockResolvedValue(existing);
+    const service = new WorkflowService(repository({
+      findByOwnerAndId: find, updateByOwnerAndId: async () => null, deleteByOwnerAndId: async () => null,
+    }), jest.fn());
+    await expect(service.update(ownerId, workflowId, { name: 'Race' })).rejects.toMatchObject({
+      code: 'WORKFLOW_MUTATION_CONFLICT', statusCode: 409,
+    });
+    await expect(service.delete(ownerId, workflowId)).rejects.toMatchObject({ code: 'WORKFLOW_MUTATION_CONFLICT', statusCode: 409 });
+    find.mockResolvedValueOnce(existing).mockResolvedValueOnce(null);
+    await expect(service.delete(ownerId, workflowId)).rejects.toMatchObject({ code: 'WORKFLOW_NOT_FOUND', statusCode: 404 });
+  });
+
+  it('keeps the admission version private on definition reads', async () => {
+    const record = { ...existing, admissionVersion: '64b000000000000000000301' };
+    const service = new WorkflowService(repository({ list: async () => [record], findByOwnerAndId: async () => record }), jest.fn(), jest.fn());
+    expect(WorkflowModel.schema.path('admissionVersion').options.select).toBe(false);
+    expect(await service.get(ownerId, workflowId)).not.toHaveProperty('admissionVersion');
+    expect((await service.list(ownerId))[0]).not.toHaveProperty('admissionVersion');
+  });
+
   it('blocks deletion with active/history runs, but allows run-free orphan cleanup', async () => {
     await expect(new WorkflowService(repository({ hasActiveRuns: async () => true }), jest.fn().mockResolvedValue(undefined))
       .delete(ownerId, workflowId)).rejects.toMatchObject({ code: 'WORKFLOW_HAS_ACTIVE_RUNS' });
@@ -143,6 +174,31 @@ describe('WorkflowService', () => {
       new ProjectError('Project not found.', 'PROJECT_NOT_FOUND', 404)
     ));
     await expect(orphan.delete(ownerId, workflowId)).resolves.toEqual({ workflowId, deleted: true });
-    expect(remove).toHaveBeenCalledWith(ownerId, workflowId);
+    expect(remove).toHaveBeenCalledWith(ownerId, workflowId, existing);
+  });
+});
+
+describe('Workflow definition writes', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('checks active runs and retained history on the primary before a guarded mutation', async () => {
+    const query = WorkflowRunModel.exists({ ownerId, workflowId });
+    const read = jest.spyOn(query, 'read').mockReturnThis();
+    jest.spyOn(query, 'exec').mockResolvedValue(null);
+    jest.spyOn(WorkflowRunModel, 'exists').mockReturnValue(query);
+    await mongooseWorkflowRepository.hasActiveRuns(ownerId, workflowId);
+    await mongooseWorkflowRepository.hasRuns(ownerId, workflowId);
+    expect(read.mock.calls).toEqual([['primary'], ['primary']]);
+  });
+
+  it.each([undefined, '64b000000000000000000301'])('compares both observed version fields even on legacy definitions', async admissionVersion => {
+    const edit = jest.spyOn(WorkflowModel, 'findOneAndUpdate').mockResolvedValue(null);
+    const remove = jest.spyOn(WorkflowModel, 'findOneAndDelete').mockResolvedValue(null);
+    const observed = { revision: 7, admissionVersion };
+    const filter = { _id: workflowId, ownerId, revision: 7, admissionVersion: admissionVersion ?? { $exists: false } };
+    await mongooseWorkflowRepository.updateByOwnerAndId(ownerId, workflowId, { name: 'Edited' }, observed);
+    await mongooseWorkflowRepository.deleteByOwnerAndId(ownerId, workflowId, observed);
+    expect(edit.mock.calls[0][0]).toEqual(filter);
+    expect(remove.mock.calls[0][0]).toEqual(filter);
   });
 });

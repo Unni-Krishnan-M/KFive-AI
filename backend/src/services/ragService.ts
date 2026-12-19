@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { createHash } from 'crypto';
 import { registerRagVectorCollection } from './ragVectorRegistry';
 import { RagIndexingClaim, RagIndexingLease, RAG_INDEXING_MAX_ATTEMPTS } from './ragIndexingLease';
@@ -89,7 +90,7 @@ export interface RagSourceRecord {
 
 export interface RagSourceCreateData {
   ownerId: string;
-  projectId?: unknown;
+  projectId?: RecordId;
   sourceKind: 'text' | 'document';
   documentId?: string;
   documentPageCount?: number;

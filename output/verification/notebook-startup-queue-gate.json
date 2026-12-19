@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "finishedAt": "2026-12-19T06:54:56.578Z",
+  "healthyLeaseExcludedPeer": true,
+  "expiredLeaseTakenOver": true,
+  "resumedWorkerExited": true,
+  "successorLeaseAndHeartbeatPreserved": true,
+  "gracefulCloseRemovedBothKeys": true,
+  "engine": "controlled successful canary",
+  "startupProbeStayedQueued": true,
+  "executedQueueJobs": 0
+}

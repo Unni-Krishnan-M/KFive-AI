@@ -3,10 +3,14 @@ import { WORKFLOW_SCHEMA_VERSION, isExactWorkflowDefinition, workflowDefinitionS
 
 export const WORKFLOW_RUN_MAX_PER_OWNER = 500;
 export const WORKFLOW_RUN_QUOTA_INDEX_NAME = 'workflow_run_owner_quota_slot_unique_v1';
+export const WORKFLOW_RUN_ACTIVE_OWNER_INDEX_NAME = 'workflow_run_active_owner_unique_v1';
 
 export type WorkflowRunStatus =
   | 'queued' | 'running' | 'cancel-requested' | 'succeeded' | 'failed'
   | 'cancelled' | 'timed_out' | 'output_limit' | 'interrupted';
+
+export const WORKFLOW_RUN_ACTIVE_STATUSES = ['queued', 'running', 'cancel-requested'] satisfies WorkflowRunStatus[];
+export const PUBLISHED_WORKFLOW_RUN = { admissionPending: { $exists: false } } as const;
 
 export type WorkflowRunTimelineType =
   | 'created' | 'started' | 'provider_selected' | 'cancel_requested'
@@ -34,6 +38,7 @@ const timelineSchema = new Schema({
 }, { _id: false, strict: 'throw' });
 
 const workflowRunSchema = new Schema({
+  admissionPending: { type: Boolean, select: false },
   quotaSlot: { type: Number, min: 0, max: WORKFLOW_RUN_MAX_PER_OWNER - 1, immutable: true, select: false,
     validate: { validator: (value: number | undefined) => value === undefined || Number.isInteger(value), message: 'Invalid workflow run quota slot' } },
   ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true, index: true },
@@ -77,6 +82,7 @@ const workflowRunSchema = new Schema({
     validate: [(value: unknown[]) => value.length <= 50, 'Workflow run timeline is too large.'],
   },
   queuedAt: { type: Date, required: true, default: Date.now },
+  executionLeaseUntil: { type: Date, select: false },
   startedAt: { type: Date },
   cancelRequestedAt: { type: Date },
   completedAt: { type: Date },
@@ -84,6 +90,8 @@ const workflowRunSchema = new Schema({
 
 workflowRunSchema.index({ ownerId: 1, quotaSlot: 1 }, { name: WORKFLOW_RUN_QUOTA_INDEX_NAME, unique: true,
   partialFilterExpression: { quotaSlot: { $type: 'number' } } });
+workflowRunSchema.index({ ownerId: 1 }, { name: WORKFLOW_RUN_ACTIVE_OWNER_INDEX_NAME, unique: true,
+  partialFilterExpression: { status: { $in: WORKFLOW_RUN_ACTIVE_STATUSES } } });
 workflowRunSchema.index({ ownerId: 1, projectId: 1, createdAt: -1 });
 workflowRunSchema.index({ ownerId: 1, workflowId: 1, createdAt: -1 });
 workflowRunSchema.index({ status: 1, updatedAt: 1 });

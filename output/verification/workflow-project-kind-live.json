@@ -1,0 +1,28 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-11T10:09:24.196Z",
+  "checks": [
+    "Authenticated HTTPS create/read/list use private atomic slot; second owner cannot read or delete",
+    "Owner deletion releases the slot",
+    "Project Workflow streamed local Phi3 output through HTTPS and stored the matching input, output and model. Second owner could not read the run.",
+    "Archived project preserved both histories, allowed owner cancellation of an in-flight run, rejected a second owner’s cancellation and blocked changes, execution and deletion.",
+    "Restored the fixture project, removed its run history and definition, and confirmed project deletion through the owner API.",
+    "Exact fixture accounts removed; PVC and Secret identities unchanged"
+  ],
+  "backend": {
+    "image": "docker.io/library/kfive-ai-backend:workflow-utf8-20261211",
+    "imageID": "docker.io/library/import-2026-12-11@sha256:eae556d64362211c53112990c3c3de3ce993793dc90caa5abe62321851e91c62"
+  },
+  "fixtures": [
+    {
+      "id": "6b1bcbd47dc88718c40c52f9",
+      "email": "kind-workflow-owner-ad9205b253e35794@example.invalid"
+    },
+    {
+      "id": "6b1bcbd57dc88718c40c52fa",
+      "email": "kind-workflow-other-aa762fbf953f346e@example.invalid"
+    }
+  ],
+  "workflowId": "6b1bcbd57dc88718c40c52fb",
+  "finishedAt": "2026-12-11T10:09:29.275Z"
+}

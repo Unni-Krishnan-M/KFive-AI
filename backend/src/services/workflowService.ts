@@ -1,5 +1,6 @@
+import type { RecordId } from '@/models/recordId';
 import { WorkflowDefinition, WorkflowModel, WORKFLOW_SCHEMA_VERSION, WORKFLOW_MAX_PER_OWNER, WORKFLOW_QUOTA_INDEX_NAME, isExactWorkflowDefinition } from '@/models/Workflow';
-import { WorkflowRunModel } from '@/models/WorkflowRun';
+import { WorkflowRunModel, WORKFLOW_RUN_ACTIVE_STATUSES } from '@/models/WorkflowRun';
 import { ProjectError, ProjectRecord, projectService } from './projectService';
 import { releaseWorkflowExecutionLease, tryAcquireWorkflowExecutionLease } from './workflowExecutionLease';
 
@@ -11,6 +12,7 @@ export type WorkflowErrorCode =
   | 'WORKFLOW_PROJECT_IMMUTABLE'
   | 'WORKFLOW_HAS_ACTIVE_RUNS'
   | 'WORKFLOW_HAS_RUN_HISTORY'
+  | 'WORKFLOW_MUTATION_CONFLICT'
   | 'WORKFLOW_LIMIT_REACHED'
   | 'WORKFLOW_STORAGE_UNAVAILABLE';
 
@@ -23,13 +25,14 @@ export class WorkflowError extends Error {
 }
 
 export interface WorkflowRecord {
-  _id: unknown;
-  ownerId: unknown;
-  projectId?: unknown;
+  _id: RecordId;
+  ownerId: RecordId;
+  projectId?: RecordId;
   name: string;
   description: string;
   schemaVersion: 1;
   revision: number;
+  admissionVersion?: RecordId;
   definition: WorkflowDefinition;
   createdAt?: Date;
   updatedAt?: Date;
@@ -50,7 +53,7 @@ export interface PublicWorkflow {
 
 export interface WorkflowCreateData {
   ownerId: string;
-  projectId?: unknown;
+  projectId?: RecordId;
   name: string;
   description: string;
   schemaVersion: 1;
@@ -60,13 +63,21 @@ export interface WorkflowCreateData {
 
 export interface WorkflowUpdateInput { name?: string; description?: string; definition?: WorkflowDefinition }
 
+type ObservedWorkflowVersion = Pick<WorkflowRecord, 'revision' | 'admissionVersion'>;
+
+function observedVersionFilter(observed: ObservedWorkflowVersion) {
+  // Admission changes this version after inserting its provisional run.
+  // A mutation that already checked history must still match the version it read.
+  return { revision: observed.revision, admissionVersion: observed.admissionVersion ?? { $exists: false } };
+}
+
 export interface WorkflowRepository {
   list(ownerId: string, projectId?: unknown): Promise<WorkflowRecord[]>;
   countByOwner(ownerId: string): Promise<number>;
   create(value: WorkflowCreateData): Promise<WorkflowRecord>;
   findByOwnerAndId(ownerId: string, workflowId: string): Promise<WorkflowRecord | null>;
-  updateByOwnerAndId(ownerId: string, workflowId: string, changes: WorkflowUpdateInput): Promise<WorkflowRecord | null>;
-  deleteByOwnerAndId(ownerId: string, workflowId: string): Promise<WorkflowRecord | null>;
+  updateByOwnerAndId(ownerId: string, workflowId: string, changes: WorkflowUpdateInput, observed: ObservedWorkflowVersion): Promise<WorkflowRecord | null>;
+  deleteByOwnerAndId(ownerId: string, workflowId: string, observed: ObservedWorkflowVersion): Promise<WorkflowRecord | null>;
   hasActiveRuns(ownerId: string, workflowId: string): Promise<boolean>;
   hasRuns(ownerId: string, workflowId: string): Promise<boolean>;
 }
@@ -106,22 +117,22 @@ export const mongooseWorkflowRepository: WorkflowRepository = {
     throw new WorkflowError('The saved workflow limit has been reached.', 'WORKFLOW_LIMIT_REACHED', 409);
   },
   async findByOwnerAndId(ownerId, workflowId) {
-    return WorkflowModel.findOne({ _id: workflowId, ownerId }) as unknown as Promise<WorkflowRecord | null>;
+    return WorkflowModel.findOne({ _id: workflowId, ownerId }).select('+admissionVersion').read('primary') as unknown as Promise<WorkflowRecord | null>;
   },
-  async updateByOwnerAndId(ownerId, workflowId, changes) {
+  async updateByOwnerAndId(ownerId, workflowId, changes, observed) {
     return WorkflowModel.findOneAndUpdate(
-      { _id: workflowId, ownerId },
+      { _id: workflowId, ownerId, ...observedVersionFilter(observed) },
       { $set: changes, $inc: { revision: 1 } },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ) as unknown as Promise<WorkflowRecord | null>;
   },
-  async deleteByOwnerAndId(ownerId, workflowId) {
-    return WorkflowModel.findOneAndDelete({ _id: workflowId, ownerId }) as unknown as Promise<WorkflowRecord | null>;
+  async deleteByOwnerAndId(ownerId, workflowId, observed) {
+    return WorkflowModel.findOneAndDelete({ _id: workflowId, ownerId, ...observedVersionFilter(observed) }) as unknown as Promise<WorkflowRecord | null>;
   },
   async hasActiveRuns(ownerId, workflowId) {
-    return Boolean(await WorkflowRunModel.exists({ ownerId, workflowId, status: { $in: ['queued', 'running', 'cancel-requested'] } }));
+    return Boolean(await WorkflowRunModel.exists({ ownerId, workflowId, status: { $in: WORKFLOW_RUN_ACTIVE_STATUSES } }).read('primary'));
   },
-  async hasRuns(ownerId, workflowId) { return Boolean(await WorkflowRunModel.exists({ ownerId, workflowId })); },
+  async hasRuns(ownerId, workflowId) { return Boolean(await WorkflowRunModel.exists({ ownerId, workflowId }).read('primary')); },
 };
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
@@ -298,6 +309,11 @@ export class WorkflowService {
     return record;
   }
 
+  private async reportMutationConflict(ownerId: string, workflowId: string): Promise<never> {
+    await this.getRecord(ownerId, workflowId);
+    throw new WorkflowError('The workflow changed during this request. Retry with the current workflow.', 'WORKFLOW_MUTATION_CONFLICT', 409);
+  }
+
   async update(ownerIdValue: unknown, workflowIdValue: unknown, value: unknown): Promise<PublicWorkflow> {
     const ownerId = requireObjectId(ownerIdValue, 'Owner id');
     const workflowId = requireObjectId(workflowIdValue, 'Workflow id');
@@ -308,9 +324,16 @@ export class WorkflowService {
       const current = await this.getActiveRecord(ownerId, workflowId);
       const changes = validateWorkflowUpdateInput(value, current.projectId);
       let updated: WorkflowRecord | null;
-      try { updated = await this.repository.updateByOwnerAndId(ownerId, workflowId, changes); }
-      catch { throw new WorkflowError('Workflow storage is unavailable.', 'WORKFLOW_STORAGE_UNAVAILABLE', 503); }
-      if (!updated) throw new WorkflowError('Workflow not found.', 'WORKFLOW_NOT_FOUND', 404);
+      try {
+        if (await this.repository.hasActiveRuns(ownerId, workflowId)) {
+          throw new WorkflowError('Cancel the active workflow run before editing this workflow.', 'WORKFLOW_HAS_ACTIVE_RUNS', 409);
+        }
+        updated = await this.repository.updateByOwnerAndId(ownerId, workflowId, changes, current);
+      } catch (error) {
+        if (error instanceof WorkflowError) throw error;
+        throw new WorkflowError('Workflow storage is unavailable.', 'WORKFLOW_STORAGE_UNAVAILABLE', 503);
+      }
+      if (!updated) return this.reportMutationConflict(ownerId, workflowId);
       return serializeWorkflow(updated);
     } finally {
       releaseWorkflowExecutionLease(ownerId, workflowId);
@@ -320,7 +343,7 @@ export class WorkflowService {
   async delete(ownerIdValue: unknown, workflowIdValue: unknown): Promise<{ workflowId: string; deleted: true }> {
     const ownerId = requireObjectId(ownerIdValue, 'Owner id');
     const workflowId = requireObjectId(workflowIdValue, 'Workflow id');
-    await this.getDeletableRecord(ownerId, workflowId);
+    const current = await this.getDeletableRecord(ownerId, workflowId);
     if (!tryAcquireWorkflowExecutionLease(ownerId, workflowId)) {
       throw new WorkflowError('Cancel the active workflow run before deleting this workflow.', 'WORKFLOW_HAS_ACTIVE_RUNS', 409);
     }
@@ -331,8 +354,8 @@ export class WorkflowService {
       if (await this.repository.hasRuns(ownerId, workflowId)) {
         throw new WorkflowError('Workflows with run history cannot be deleted. Delete terminal runs first.', 'WORKFLOW_HAS_RUN_HISTORY', 409);
       }
-      const deleted = await this.repository.deleteByOwnerAndId(ownerId, workflowId);
-      if (!deleted) throw new WorkflowError('Workflow not found.', 'WORKFLOW_NOT_FOUND', 404);
+      const deleted = await this.repository.deleteByOwnerAndId(ownerId, workflowId, current);
+      if (!deleted) return this.reportMutationConflict(ownerId, workflowId);
     } catch (error) {
       if (error instanceof WorkflowError) throw error;
       throw new WorkflowError('Workflow storage is unavailable.', 'WORKFLOW_STORAGE_UNAVAILABLE', 503);

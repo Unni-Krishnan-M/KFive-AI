@@ -1,0 +1,28 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-16T14:40:33.431Z",
+  "image": "sha256:b6421fd6d1c5ded6377b397d8983e2f82e2100dc5123332dcfda2065a472be5b",
+  "archive": {
+    "sha256": "d66dc138f954c5480b9a9a1ed6620f39de6965707d9c5f3c4f6a60bbd2a07d28",
+    "bytes": 2043
+  },
+  "containerRemoved": true,
+  "restored": {
+    "validatedCollections": 16,
+    "totalDocuments": 0,
+    "workflow": {
+      "workflows": {
+        "count": 0,
+        "digestMatched": true,
+        "indexesMatched": 5
+      },
+      "workflowruns": {
+        "count": 0,
+        "digestMatched": true,
+        "indexesMatched": 8
+      }
+    }
+  },
+  "database": "kfive_ai",
+  "finishedAt": "2026-12-16T14:40:35.972Z"
+}

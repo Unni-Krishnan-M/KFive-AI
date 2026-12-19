@@ -1,12 +1,20 @@
-import { WorkflowDefinition, WORKFLOW_TEMPLATE_TOKEN } from '@/models/Workflow';
+import { Types } from 'mongoose';
+import { ProjectModel } from '@/models/Project';
+import type { RecordId } from '@/models/recordId';
+import { WorkflowDefinition, WorkflowModel, WORKFLOW_TEMPLATE_TOKEN } from '@/models/Workflow';
 import { getEnvironment } from '@/config/environment';
-import { WorkflowRunModel, WORKFLOW_RUN_MAX_PER_OWNER, WORKFLOW_RUN_QUOTA_INDEX_NAME, WorkflowRunStatus, WorkflowRunTimelineType } from '@/models/WorkflowRun';
+import {
+  PUBLISHED_WORKFLOW_RUN, WorkflowRunModel, WORKFLOW_RUN_ACTIVE_OWNER_INDEX_NAME, WORKFLOW_RUN_ACTIVE_STATUSES, WORKFLOW_RUN_MAX_PER_OWNER,
+  WORKFLOW_RUN_QUOTA_INDEX_NAME, WorkflowRunStatus, WorkflowRunTimelineType,
+} from '@/models/WorkflowRun';
 import { AiProviderClient, AiStreamEvent, AiUsage } from '@/services/ai/types';
 import { AiProviderError } from '@/services/ai/errors';
 import { getAiProvider } from '@/services/aiProvider';
 import { ProjectError } from './projectService';
 import { WorkflowError, WorkflowRecord, WorkflowService, normalizeWorkflowDefinition, workflowService } from './workflowService';
 import { releaseWorkflowExecutionLease, tryAcquireWorkflowExecutionLease } from './workflowExecutionLease';
+import { beginWorkflowExecution, renewWorkflowExecution, freshWorkflowExecutionFilter, recoverExpiredWorkflowExecutions } from './workflowRunHeartbeat';
+import { monitorWorkflowExecution, WORKFLOW_EXECUTION_LEASE_MS } from './workflowExecutionMonitor';
 
 export const WORKFLOW_RUN_LIMITS = Object.freeze({
   inputBytes: 16 * 1024,
@@ -48,10 +56,10 @@ export interface WorkflowRunTimeline {
 }
 
 export interface WorkflowRunRecord {
-  _id: unknown;
-  ownerId: unknown;
-  projectId?: unknown;
-  workflowId: unknown;
+  _id: RecordId;
+  ownerId: RecordId;
+  projectId?: RecordId;
+  workflowId: RecordId;
   workflowSnapshot: { name: string; schemaVersion: 1; revision: number; definition: WorkflowDefinition };
   input: string;
   status: WorkflowRunStatus;
@@ -70,10 +78,11 @@ export interface WorkflowRunRecord {
   completedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
-  [key: string]: unknown;
 }
 
-export type WorkflowRunCreateData = Omit<WorkflowRunRecord, '_id' | 'createdAt' | 'updatedAt'>;
+export type WorkflowRunCreateData = Pick<WorkflowRunRecord,
+  'ownerId' | 'projectId' | 'workflowId' | 'workflowSnapshot' | 'input' | 'status' | 'output'
+  | 'outputBytes' | 'outputTruncated' | 'timeline' | 'queuedAt'>;
 export type WorkflowRunChanges = Partial<Omit<WorkflowRunRecord,
   '_id' | 'ownerId' | 'workflowId' | 'projectId' | 'workflowSnapshot' | 'input' | 'queuedAt' | 'timeline'>>;
 
@@ -84,20 +93,60 @@ export interface WorkflowRunRepository {
   findByOwnerWorkflowAndId(ownerId: string, workflowId: string, runId: string): Promise<WorkflowRunRecord | null>;
   countByOwner(ownerId: string): Promise<number>;
   deleteTerminalByOwnerWorkflowAndId(ownerId: string, workflowId: string, runId: string): Promise<WorkflowRunRecord | null>;
+  beginExecution: typeof beginWorkflowExecution;
+  renewExecution: typeof renewWorkflowExecution;
   transition(
     ownerId: string,
     runId: string,
     allowed: WorkflowRunStatus[],
     changes: WorkflowRunChanges,
-    events?: WorkflowRunTimeline[]
+    events?: WorkflowRunTimeline[],
+    fence?: 'leased' | 'unclaimed'
   ): Promise<WorkflowRunRecord | null>;
   interruptActive(before: Date, completedAt: Date): Promise<number>;
 }
 
+interface PendingAdmission {
+  _id: Types.ObjectId;
+  workflowId: RecordId;
+  ownerId: RecordId;
+  status: 'queued';
+  admissionPending: true;
+}
+
+async function publishWorkflowRun(pending: PendingAdmission, revision: number, projectId?: RecordId): Promise<WorkflowRunRecord> {
+  try {
+    // Change the same document that PATCH and DELETE compare after their history checks.
+    const definition = await WorkflowModel.updateOne(
+      { _id: pending.workflowId, ownerId: pending.ownerId, revision },
+      { $set: { admissionVersion: pending._id } }, { timestamps: false }
+    );
+    if (!definition.matchedCount) {
+      throw new WorkflowRunError('The workflow changed before admission.', 'WORKFLOW_RUN_CONFLICT', 409);
+    }
+    if (projectId) {
+      // This conditional write orders admission against archive/restore on the same project.
+      const project = await ProjectModel.updateOne(
+        { _id: projectId, ownerId: pending.ownerId, status: 'active' },
+        { $set: { status: 'active' } }, { timestamps: false }
+      );
+      if (!project.matchedCount) throw new WorkflowRunError('The project is no longer active.', 'WORKFLOW_RUN_CONFLICT', 409);
+    }
+    const run = await WorkflowRunModel.findOneAndUpdate(
+      pending, { $unset: { admissionPending: 1 } }, { returnDocument: 'after' }
+    ).lean<WorkflowRunRecord | null>();
+    if (!run) throw new WorkflowRunError('The pending workflow run has expired.', 'WORKFLOW_RUN_CONFLICT', 409);
+    return run;
+  } catch (error) {
+    // If publication committed but its acknowledgement was lost, this cannot delete public history.
+    await WorkflowRunModel.deleteOne(pending);
+    throw error;
+  }
+}
+
 export const mongooseWorkflowRunRepository: WorkflowRunRepository = {
   async create(value) {
-    // Admission and persistence share one atomic insert; there is no separate
-    // reservation to leak if the process exits. Drain all legacy writers first.
+    // The provisional queued row reserves both owner limits while admission checks the definition.
     await WorkflowRunModel.init();
     const indexes = await WorkflowRunModel.collection.indexes();
     const index = indexes.find(item => item.name === WORKFLOW_RUN_QUOTA_INDEX_NAME);
@@ -106,58 +155,72 @@ export const mongooseWorkflowRunRepository: WorkflowRunRepository = {
       || JSON.stringify(index.partialFilterExpression) !== JSON.stringify({ quotaSlot: { $type: 'number' } })) {
       throw new Error('Workflow run quota index is unavailable');
     }
+    const activeIndex = indexes.find(item => item.name === WORKFLOW_RUN_ACTIVE_OWNER_INDEX_NAME);
+    if (activeIndex?.unique !== true || JSON.stringify(activeIndex.key) !== JSON.stringify({ ownerId: 1 })
+      || JSON.stringify(activeIndex.partialFilterExpression) !== JSON.stringify({ status: { $in: WORKFLOW_RUN_ACTIVE_STATUSES } })) {
+      throw new Error('Workflow run active owner index is unavailable');
+    }
     const legacy = await WorkflowRunModel.find({ ownerId: value.ownerId, quotaSlot: { $exists: false } })
       .select({ _id: 1 }).limit(WORKFLOW_RUN_MAX_PER_OWNER).lean();
     const occupied = await WorkflowRunModel.find({ ownerId: value.ownerId, quotaSlot: { $exists: true } })
       .select({ _id: 0, quotaSlot: 1 }).limit(WORKFLOW_RUN_MAX_PER_OWNER).lean();
     const used = new Set(occupied.map(row => row.quotaSlot));
+    const pending: PendingAdmission | undefined = value.status === 'queued'
+      ? { _id: new Types.ObjectId(), ownerId: value.ownerId, workflowId: value.workflowId, status: 'queued', admissionPending: true }
+      : undefined;
     for (let slot = legacy.length; slot < WORKFLOW_RUN_MAX_PER_OWNER; slot++) {
       if (used.has(slot)) continue;
+      let run: WorkflowRunRecord;
       try {
-        return await WorkflowRunModel.create({ ...value, quotaSlot: slot }) as unknown as WorkflowRunRecord;
+        run = await WorkflowRunModel.create({ ...value, ...pending, quotaSlot: slot }) as unknown as WorkflowRunRecord;
       } catch (error) {
         const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
-        const key = duplicate?.keyPattern;
-        if (duplicate?.code !== 11000 || key?.ownerId !== 1 || key?.quotaSlot !== 1 || Object.keys(key).length !== 2) throw error;
+        if (duplicate?.code !== 11000) {
+          if (pending) await WorkflowRunModel.deleteOne(pending);
+          throw error;
+        }
+        if (!duplicate.keyPattern) throw error;
+        const key = JSON.stringify(duplicate.keyPattern);
+        const matching = indexes.filter(item => item.unique && JSON.stringify(item.key) === key);
+        if (matching.length !== 1) throw error;
+        if (matching[0].name === WORKFLOW_RUN_ACTIVE_OWNER_INDEX_NAME) {
+          throw new WorkflowRunError('Only one workflow run may execute at a time for this user.', 'WORKFLOW_RUN_BUSY', 429);
+        }
+        if (matching[0].name !== WORKFLOW_RUN_QUOTA_INDEX_NAME) throw error;
+        continue;
       }
+      return pending ? publishWorkflowRun(pending, value.workflowSnapshot.revision, value.projectId) : run;
     }
     throw new WorkflowRunError('The saved workflow run limit has been reached.', 'WORKFLOW_RUN_LIMIT_REACHED', 409);
   },
   async list(ownerId, workflowId, offset, limit) {
-    return WorkflowRunModel.find({ ownerId, workflowId }).sort({ createdAt: -1, _id: -1 })
+    return WorkflowRunModel.find({ ownerId, workflowId, ...PUBLISHED_WORKFLOW_RUN }).sort({ createdAt: -1, _id: -1 })
       .skip(offset).limit(limit).lean() as unknown as Promise<WorkflowRunRecord[]>;
   },
-  async countByOwnerWorkflow(ownerId, workflowId) { return WorkflowRunModel.countDocuments({ ownerId, workflowId }); },
+  async countByOwnerWorkflow(ownerId, workflowId) { return WorkflowRunModel.countDocuments({ ownerId, workflowId, ...PUBLISHED_WORKFLOW_RUN }); },
   async findByOwnerWorkflowAndId(ownerId, workflowId, runId) {
-    return WorkflowRunModel.findOne({ _id: runId, ownerId, workflowId }).lean() as unknown as Promise<WorkflowRunRecord | null>;
+    return WorkflowRunModel.findOne({ _id: runId, ownerId, workflowId, ...PUBLISHED_WORKFLOW_RUN }).lean() as unknown as Promise<WorkflowRunRecord | null>;
   },
   async countByOwner(ownerId) { return WorkflowRunModel.countDocuments({ ownerId }); },
   async deleteTerminalByOwnerWorkflowAndId(ownerId, workflowId, runId) {
     return WorkflowRunModel.findOneAndDelete({
-      _id: runId, ownerId, workflowId,
+      _id: runId, ownerId, workflowId, ...PUBLISHED_WORKFLOW_RUN,
       status: { $in: ['succeeded', 'failed', 'cancelled', 'timed_out', 'output_limit', 'interrupted'] },
     }).lean() as unknown as Promise<WorkflowRunRecord | null>;
   },
-  async transition(ownerId, runId, allowed, changes, events = []) {
+  beginExecution: beginWorkflowExecution,
+  renewExecution: renewWorkflowExecution,
+  async transition(ownerId, runId, allowed, changes, events = [], fence) {
+    const lease = fence === 'leased' ? freshWorkflowExecutionFilter()
+      : fence === 'unclaimed' ? { executionLeaseUntil: { $exists: false } } : {};
     return WorkflowRunModel.findOneAndUpdate(
-      { _id: runId, ownerId, status: { $in: allowed } },
-      { $set: changes, ...(events.length ? { $push: { timeline: { $each: events, $slice: -50 } } } : {}) },
-      { new: true, runValidators: true }
+      { _id: runId, ownerId, status: { $in: allowed }, ...PUBLISHED_WORKFLOW_RUN, ...lease },
+      { $set: changes, ...(fence ? { $unset: { executionLeaseUntil: 1 } } : {}),
+        ...(events.length ? { $push: { timeline: { $each: events, $slice: -50 } } } : {}) },
+      { returnDocument: 'after', runValidators: true }
     ).lean() as unknown as Promise<WorkflowRunRecord | null>;
   },
-  async interruptActive(before, completedAt) {
-    const result = await WorkflowRunModel.updateMany(
-      { status: { $in: ['queued', 'running', 'cancel-requested'] }, updatedAt: { $lt: before } },
-      {
-        $set: {
-          status: 'interrupted', completedAt,
-          error: { code: 'WORKFLOW_INTERRUPTED', message: 'The workflow run was interrupted before completion.' },
-        },
-        $push: { timeline: { $each: [{ sequence: 50, type: 'failed', timestamp: completedAt, code: 'WORKFLOW_INTERRUPTED' }], $slice: -50 } },
-      }
-    );
-    return result.modifiedCount;
-  },
+  interruptActive: recoverExpiredWorkflowExecutions,
 };
 
 export interface PublicWorkflowRun {
@@ -383,7 +446,7 @@ export class WorkflowRunService {
     } catch (error) {
       this.activeByOwner.delete(prepared.ownerId);
       releaseWorkflowExecutionLease(prepared.ownerId, workflowId);
-      if (error instanceof WorkflowRunError && error.code === 'WORKFLOW_RUN_LIMIT_REACHED') throw error;
+      if (error instanceof WorkflowRunError) throw error;
       throw new WorkflowRunError('Workflow run storage is unavailable.', 'WORKFLOW_RUN_STORAGE_UNAVAILABLE', 503);
     }
 
@@ -403,15 +466,20 @@ export class WorkflowRunService {
     let finishReason: 'stop' | 'length' | 'error' | 'unknown' = 'unknown';
     let selectedAt: Date | undefined;
     let acceptingProviderEvents = true;
+    let monitor: ReturnType<typeof monitorWorkflowExecution> | undefined;
 
     try {
       onEvent({ type: 'run', run: serializeRun(run, true) });
       if (externalSignal?.aborted) externalAbort();
       else externalSignal?.addEventListener('abort', externalAbort, { once: true });
       const startedAt = this.now();
-      run = await this.safeTransition(prepared.ownerId, runId, ['queued'], { status: 'running', startedAt }, [
-        { sequence: 2, type: 'started', timestamp: startedAt },
-      ]);
+      const sentAt = performance.now();
+      const started = await this.repository.beginExecution(prepared.ownerId, runId, startedAt, WORKFLOW_EXECUTION_LEASE_MS);
+      if (!started) throw new WorkflowRunError('The workflow run changed before execution.', 'WORKFLOW_RUN_CONFLICT', 409);
+      monitor = monitorWorkflowExecution(sentAt,
+        () => this.repository.renewExecution(prepared.ownerId, runId, WORKFLOW_EXECUTION_LEASE_MS),
+        () => active.controller.abort());
+      if (!monitor.valid() || active.controller.signal.aborted) throw new Error('Execution stopped before provider start');
       const provider = this.provider();
       providerId = safeRuntimeLabel(provider.id, 100, 'configured');
       const providerRequest = provider.chatStream({
@@ -419,7 +487,7 @@ export class WorkflowRunService {
         messages: [{ role: 'system', content: prompt.systemPrompt }, { role: 'user', content: renderedPrompt }],
         temperature: requested.temperature,
       }, (event: AiStreamEvent) => {
-        if (!acceptingProviderEvents) return;
+        if (!acceptingProviderEvents || !monitor?.valid() || active.controller.signal.aborted) return;
         providerId = safeRuntimeLabel(event.provider, 100, providerId);
         actualModel = safeRuntimeLabel(event.model, 200, actualModel);
         if (event.type === 'start') {
@@ -452,6 +520,8 @@ export class WorkflowRunService {
       try { await Promise.race([providerRequest, aborted]); }
       finally { active.controller.signal.removeEventListener('abort', abortRace); }
 
+      acceptingProviderEvents = false;
+      if (!monitor.valid()) throw new WorkflowRunError('Workflow execution lease lost.', 'WORKFLOW_INTERRUPTED', 409);
       if (active.cancelRequested) throw new WorkflowRunError('Workflow run was cancelled.', 'WORKFLOW_RUN_CONFLICT', 409);
       if (active.timedOut) throw new WorkflowRunError('Workflow run timed out.', 'WORKFLOW_TIMEOUT', 408);
       if (active.outputLimit) throw new WorkflowRunError('Workflow output exceeded 256 KiB.', 'WORKFLOW_OUTPUT_LIMIT', 413);
@@ -460,55 +530,57 @@ export class WorkflowRunService {
         ...(selectedAt ? [{ sequence: 3, type: 'provider_selected' as const, timestamp: selectedAt, provider: providerId, model: actualModel }] : []),
         { sequence: selectedAt ? 4 : 3, type: 'completed', timestamp: completedAt },
       ];
-      const completed = await this.safeTransition(prepared.ownerId, runId, ['running'], {
+      const completed = await this.transition(prepared.ownerId, runId, ['running'], {
         status: 'succeeded', provider: providerId, model: actualModel, output,
         outputBytes: Buffer.byteLength(output, 'utf8'), outputTruncated: false,
         ...(usage ? { usage } : {}), finishReason, completedAt,
-      }, events);
+      }, events, 'leased');
+      if (!completed) throw new WorkflowRunError('The workflow run changed before completion.', 'WORKFLOW_RUN_CONFLICT', 409);
       const result = serializeRun(completed, true);
       onEvent({ type: 'completed', run: result });
       return result;
     } catch (error) {
       acceptingProviderEvents = false;
       const completedAt = this.now();
-      let persistedCancellation = false;
-      if (error instanceof WorkflowRunError && error.code === 'WORKFLOW_RUN_CONFLICT'
-        && !active.cancelRequested && !active.timedOut && !active.outputLimit) {
-        let latest: WorkflowRunRecord | null;
-        try { latest = await this.repository.findByOwnerWorkflowAndId(prepared.ownerId, workflowId, runId); }
-        catch { throw new WorkflowRunError('Workflow run storage is unavailable.', 'WORKFLOW_RUN_STORAGE_UNAVAILABLE', 503); }
-        if (latest && TERMINAL.has(latest.status)) {
-          const result = serializeRun(latest, true);
-          onEvent({ type: 'completed', run: result });
-          return result;
-        }
-        if (latest?.status === 'cancel-requested') persistedCancellation = true;
-        else throw error;
-      }
+      active.controller.abort();
+      const fence = monitor ? 'leased' : 'unclaimed';
+      const leaseLost = monitor && !monitor.valid();
       const classification = active.outputLimit
         ? { status: 'output_limit' as const, code: 'WORKFLOW_OUTPUT_LIMIT', message: 'Workflow output exceeded the 256 KiB limit.' }
         : active.timedOut
           ? { status: 'timed_out' as const, code: 'WORKFLOW_TIMEOUT', message: 'The workflow run timed out.' }
-          : active.cancelRequested || persistedCancellation
+          : active.cancelRequested
             ? { status: 'cancelled' as const, code: undefined, message: undefined }
+            : leaseLost
+              ? { status: 'interrupted' as const, code: 'WORKFLOW_INTERRUPTED', message: 'The workflow execution lease was lost.' }
             : error instanceof AiProviderError && error.code === 'REQUEST_TIMEOUT'
               ? { status: 'timed_out' as const, code: 'WORKFLOW_TIMEOUT', message: 'The workflow run timed out.' }
               : error instanceof AiProviderError && error.code === 'PROVIDER_UNAVAILABLE'
                 ? { status: 'failed' as const, code: 'WORKFLOW_PROVIDER_UNAVAILABLE', message: 'The configured AI provider is unavailable.' }
                 : { status: 'failed' as const, code: 'WORKFLOW_EXECUTION_FAILED', message: 'The workflow run failed.' };
-      const terminalEvents: WorkflowRunTimeline[] = [
-        ...(selectedAt ? [{ sequence: 3, type: 'provider_selected' as const, timestamp: selectedAt, provider: providerId, model: actualModel }] : []),
-        {
-          sequence: 50, type: classification.status === 'cancelled' ? 'cancelled' as const : 'failed' as const,
-          timestamp: completedAt, ...(classification.code ? { code: classification.code } : {}),
-        },
-      ];
-      await this.safeTransition(prepared.ownerId, runId, ['queued', 'running', 'cancel-requested'], {
-        status: classification.status, provider: providerId, model: actualModel, output,
+      const terminalValues = { provider: providerId, model: actualModel, output,
         outputBytes: Buffer.byteLength(output, 'utf8'), outputTruncated: active.outputLimit,
-        ...(usage ? { usage } : {}), finishReason: 'error', completedAt,
+        ...(usage ? { usage } : {}), finishReason: 'error' as const, completedAt };
+      const providerEvents: WorkflowRunTimeline[] = selectedAt
+        ? [{ sequence: 3, type: 'provider_selected', timestamp: selectedAt, provider: providerId, model: actualModel }] : [];
+      const terminal = await this.transition(prepared.ownerId, runId, [monitor ? 'running' : 'queued'], {
+        ...terminalValues, status: classification.status,
         ...(classification.code && classification.message ? { error: { code: classification.code, message: classification.message } } : {}),
-      }, terminalEvents);
+      }, [...providerEvents, { sequence: 50, type: classification.status === 'cancelled' ? 'cancelled' : 'failed',
+        timestamp: completedAt, ...(classification.code ? { code: classification.code } : {}) }], fence);
+      if (!terminal) {
+        // A peer can commit a cancellation before any success, timeout or
+        // failure publishes. Only the executor finalizes that request.
+        const cancelled = await this.transition(prepared.ownerId, runId, ['cancel-requested'], {
+          ...terminalValues, status: 'cancelled',
+        }, [...providerEvents, { sequence: 50, type: 'cancelled', timestamp: completedAt }], fence);
+        if (cancelled) throw new WorkflowRunError('Workflow run was cancelled.', 'WORKFLOW_RUN_CONFLICT', 409);
+        const latest = await this.getRecord(prepared.ownerId, workflowId, runId);
+        if (latest.status === 'interrupted' || (monitor && !monitor.valid())) {
+          throw new WorkflowRunError('The workflow execution lease was lost.', 'WORKFLOW_INTERRUPTED', 503);
+        }
+        throw new WorkflowRunError('The workflow run changed state concurrently.', 'WORKFLOW_RUN_CONFLICT', 409);
+      }
       if (classification.status === 'cancelled') throw new WorkflowRunError('Workflow run was cancelled.', 'WORKFLOW_RUN_CONFLICT', 409);
       throw new WorkflowRunError(
         classification.message ?? 'The workflow run failed.', classification.code as WorkflowRunErrorCode,
@@ -516,6 +588,7 @@ export class WorkflowRunService {
       );
     } finally {
       acceptingProviderEvents = false;
+      monitor?.stop();
       clearTimeout(timer);
       externalSignal?.removeEventListener('abort', externalAbort);
       this.activeByRun.delete(runId);
@@ -552,29 +625,20 @@ export class WorkflowRunService {
     const current = await this.getRecord(ownerId, workflowId, runId);
     if (TERMINAL.has(current.status) || current.status === 'cancel-requested') return { run: serializeRun(current, true), idempotent: true };
     const timestamp = this.now();
-    let requested: WorkflowRunRecord;
-    try {
-      requested = await this.safeTransition(ownerId, runId, ['queued', 'running'], {
-        status: 'cancel-requested', cancelRequestedAt: timestamp,
-      }, [{ sequence: 49, type: 'cancel_requested', timestamp }]);
-    } catch (error) {
-      if (!(error instanceof WorkflowRunError) || error.code !== 'WORKFLOW_RUN_CONFLICT') throw error;
+    const requested = await this.transition(ownerId, runId, ['queued', 'running'], {
+      status: 'cancel-requested', cancelRequestedAt: timestamp,
+    }, [{ sequence: 49, type: 'cancel_requested', timestamp }]);
+    if (!requested) {
       const latest = await this.getRecord(ownerId, workflowId, runId);
       if (TERMINAL.has(latest.status) || latest.status === 'cancel-requested') return { run: serializeRun(latest, true), idempotent: true };
-      throw error;
+      throw new WorkflowRunError('The workflow run changed state concurrently.', 'WORKFLOW_RUN_CONFLICT', 409);
     }
     const active = this.activeByRun.get(runId);
     if (active) {
       active.cancelRequested = true;
       active.controller.abort();
-      return { run: serializeRun(requested, true), idempotent: false };
     }
-    const completedAt = this.now();
-    const interrupted = await this.safeTransition(ownerId, runId, ['cancel-requested'], {
-      status: 'interrupted', completedAt,
-      error: { code: 'WORKFLOW_INTERRUPTED', message: 'The workflow run was interrupted before cancellation could be delivered.' },
-    }, [{ sequence: 50, type: 'failed', timestamp: completedAt, code: 'WORKFLOW_INTERRUPTED' }]);
-    return { run: serializeRun(interrupted, true), idempotent: false };
+    return { run: serializeRun(requested, true), idempotent: false };
   }
 
   async delete(ownerIdValue: unknown, workflowIdValue: unknown, runIdValue: unknown): Promise<{ runId: string; deleted: true }> {
@@ -609,18 +673,16 @@ export class WorkflowRunService {
     return run;
   }
 
-  private async safeTransition(
+  private async transition(
     ownerId: string,
     runId: string,
     allowed: WorkflowRunStatus[],
     changes: WorkflowRunChanges,
-    events?: WorkflowRunTimeline[]
-  ): Promise<WorkflowRunRecord> {
-    let run: WorkflowRunRecord | null;
-    try { run = await this.repository.transition(ownerId, runId, allowed, changes, events); }
+    events?: WorkflowRunTimeline[],
+    fence?: 'leased' | 'unclaimed'
+  ): Promise<WorkflowRunRecord | null> {
+    try { return await this.repository.transition(ownerId, runId, allowed, changes, events, fence); }
     catch { throw new WorkflowRunError('Workflow run storage is unavailable.', 'WORKFLOW_RUN_STORAGE_UNAVAILABLE', 503); }
-    if (!run) throw new WorkflowRunError('The workflow run changed state concurrently.', 'WORKFLOW_RUN_CONFLICT', 409);
-    return run;
   }
 }
 

@@ -290,18 +290,31 @@ export class DockerNotebookExecutor {
       throw new NotebookIsolationError('Docker must provide seccomp and the configured AppArmor isolation policy.');
   }
 
-  async reapOwnedContainers(): Promise<number> {
+  private async verifyContainerProfile(id: string, signal: AbortSignal): Promise<void> {
+    if (!this.requireAppArmor) return;
+    const profile = requireSuccess(await this.docker.run(['exec', id, '/usr/bin/cat', '/proc/self/attr/current'],
+      { signal, maxOutputBytes: 4096, timeoutMs: 5000 }), 'AppArmor profile inspection');
+    if (profile.stdout.trim() !== 'docker-default (enforce)') {
+      throw new NotebookIsolationError('Notebook container requires the enforcing docker-default AppArmor profile.');
+    }
+  }
+
+  async reapOwnedContainers(signal?: AbortSignal): Promise<number> {
+    signal?.throwIfAborted();
     const identifiers = new Set<string>();
     for (const label of ['com.kfive.notebook-runtime=true', 'com.kfive.notebook-verifier=true']) {
       const listed = requireSuccess(await this.docker.run(['ps', '-aq', '--filter', `label=${label}`],
-        { maxOutputBytes: 64 * 1024, timeoutMs: 10_000 }), 'owned-container listing');
+        { signal, maxOutputBytes: 64 * 1024, timeoutMs: 10_000 }), 'owned-container listing');
       for (const id of listed.stdout.split(/\s+/).filter(Boolean)) {
         if (!CONTAINER_ID.test(id)) throw new NotebookIsolationError('Docker returned an invalid owned container id.');
         identifiers.add(id);
       }
     }
-    for (const id of identifiers) requireSuccess(await this.docker.run(['rm', '--force', '--volumes', id],
-      { maxOutputBytes: 64 * 1024, timeoutMs: 10_000 }), 'stale owned-container removal');
+    for (const id of identifiers) {
+      signal?.throwIfAborted();
+      requireSuccess(await this.docker.run(['rm', '--force', '--volumes', id],
+        { signal, maxOutputBytes: 64 * 1024, timeoutMs: 10_000 }), 'stale owned-container removal');
+    }
     return identifiers.size;
   }
 
@@ -334,6 +347,7 @@ export class DockerNotebookExecutor {
       runtimeId = created.stdout.trim(); if (!CONTAINER_ID.test(runtimeId)) throw new NotebookIsolationError('Runtime container id is invalid.');
       requireSuccess(await this.docker.run(['start', runtimeId],
         { signal: controller.signal, maxOutputBytes: 64 * 1024 }), 'runtime hold start');
+      await this.verifyContainerProfile(runtimeId, controller.signal);
       requireSuccess(await this.docker.run(['exec', '--user', '0:0', '--interactive', runtimeId, '/opt/venv/bin/python', '-m',
         'kfive_notebook_runtime.preload', '--destination', '/work/input'],
       { signal: controller.signal, maxOutputBytes: 64 * 1024, input: await directoryEnvelope(input) }), 'runtime input preload');
@@ -365,6 +379,7 @@ export class DockerNotebookExecutor {
       verifierId = verifierCreated.stdout.trim(); if (!CONTAINER_ID.test(verifierId)) throw new NotebookIsolationError('Verifier container id is invalid.');
       requireSuccess(await this.docker.run(['start', verifierId],
         { signal: controller.signal, maxOutputBytes: 64 * 1024 }), 'verifier hold start');
+      await this.verifyContainerProfile(verifierId, controller.signal);
       requireSuccess(await this.docker.run(['exec', '--user', '0:0', '--interactive', verifierId, '/opt/venv/bin/python', '-m',
         'kfive_notebook_runtime.preload', '--destination', '/verify/input'],
       { signal: controller.signal, maxOutputBytes: 64 * 1024, input: await directoryEnvelope(input) }), 'verifier input preload');

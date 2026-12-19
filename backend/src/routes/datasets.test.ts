@@ -3,7 +3,7 @@ import { Readable } from 'stream';
 import { Express, Router } from 'express';
 import { parseEnvironment } from '@/config/environment';
 import { authenticateToken } from '@/middleware/auth';
-import { DatasetInputError } from '@/services/datasetAnalysis';
+import { DATASET_LIMITS, DatasetInputError } from '@/services/datasetAnalysis';
 import { DatasetService } from '@/services/datasetService';
 import { setupRoutes } from './index';
 import { createDatasetsRouter, datasetResourceAdmission } from './datasets';
@@ -172,6 +172,22 @@ describe('dataset routes', () => {
     expect(api.create).toHaveBeenCalledWith(ownerId, { name: 'Scores', projectId }, expect.objectContaining({
       buffer: bytes, originalname: 'scores.csv', mimetype: 'text/csv', size: bytes.length,
     }));
+  });
+
+  it('admits a file of exactly 5 MiB and rejects one extra byte before creation', async () => {
+    const api = service();
+    const router = createDatasetsRouter(api);
+    const boundary = 'dataset-limit';
+    const prefix = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="dataset"; filename="data.json"\r\n\r\n`);
+    const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
+    const submit = (size: number) => invokeFullUpload(router, Buffer.concat([
+      prefix, Buffer.alloc(size, 32), suffix,
+    ]), `multipart/form-data; boundary=${boundary}`, '64b000000000000000000005');
+    await expect(submit(DATASET_LIMITS.uploadBytes)).resolves.toMatchObject({ status: 201 });
+    await expect(submit(DATASET_LIMITS.uploadBytes + 1)).resolves.toMatchObject({
+      status: 413, body: { error: { code: 'DATASET_TOO_LARGE' } },
+    });
+    expect(api.create).toHaveBeenCalledTimes(1);
   });
 
   it('preserves safe parser errors from the service', async () => {

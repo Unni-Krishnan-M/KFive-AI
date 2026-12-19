@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "finishedAt": "2026-12-16T14:41:47.931Z",
+  "node": "v22.23.2",
+  "rows": 10000,
+  "columns": 100,
+  "bytes": 4889389,
+  "correlations": 190,
+  "elapsedMs": 4277,
+  "cpuMs": 4284,
+  "maxProcessRssKiB": 125132,
+  "memoryLimitBytes": 536870912,
+  "cpuLimit": 1,
+  "excessRowRejected": true,
+  "excessColumnRejected": true
+}

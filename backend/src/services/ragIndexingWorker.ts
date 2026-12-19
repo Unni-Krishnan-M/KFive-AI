@@ -13,7 +13,7 @@ export const mongooseRagIndexingWorkStore: RagIndexingWorkStore = {
     // Only queued rows and previously claimed rows belong to this worker.
     // Never steal legacy synchronous indexing, which has no lease token.
     const eligible = {
-      $or: [{ status: 'queued' }, { status: 'indexing', 'indexingLease.token': { $exists: true } }],
+      $or: [{ status: 'queued' as const }, { status: 'indexing' as const, 'indexingLease.token': { $exists: true } }],
       $expr: { $lte: [{ $ifNull: ['$indexingLease.expiresAt', new Date(0)] }, '$$NOW'] },
     };
     const rows = await RagSourceModel.find(eligible).sort({ updatedAt: 1, _id: 1 })

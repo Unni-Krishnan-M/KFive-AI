@@ -362,9 +362,11 @@ export function deriveDataset(parsed: ParsedDataset, transform: DatasetTransform
   for (const sourceRow of parsed.rows) {
     const row = sourceRow.map((value) => transform.trimStrings && typeof value === 'string' ? value.trim() : value);
     if (transform.dropRowsWithMissingValues && row.some(missing)) continue;
-    const key = JSON.stringify(row.map(stableCell));
-    if (transform.dropDuplicateRows && seen.has(key)) continue;
-    seen.add(key);
+    if (transform.dropDuplicateRows) {
+      const key = JSON.stringify(row.map(stableCell));
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
     rows.push(row);
   }
   const escapedColumns = parsed.format === 'csv' && transform.escapeSpreadsheetFormulas
@@ -380,10 +382,23 @@ export function deriveDataset(parsed: ParsedDataset, transform: DatasetTransform
       ? rows.map((row) => row.map(spreadsheetSafeCell))
       : rows,
   };
-  if (parsed.format === 'json') {
-    return { parsed: derived, buffer: Buffer.from(`${JSON.stringify(rows.map((row) => Object.fromEntries(parsed.columns.map((column, index) => [column, row[index]]))))}\n`, 'utf8') };
+  const chunks: string[] = [];
+  let bytes = 0;
+  function append(chunk: string): void {
+    bytes += Buffer.byteLength(chunk, 'utf8');
+    if (bytes > DATASET_LIMITS.derivedBytes) throw limitError('The derived dataset exceeds the 10 MiB output limit.');
+    chunks.push(chunk);
   }
-  const lines = [derived.columns.map((value) => escapeCsvCell(value, false)).join(',')];
-  for (const row of derived.rows) lines.push(row.map((value) => escapeCsvCell(value, false)).join(','));
-  return { parsed: derived, buffer: Buffer.from(`${lines.join('\n')}\n`, 'utf8') };
+  if (derived.format === 'json') {
+    append('[');
+    for (const [index, row] of derived.rows.entries()) {
+      const record = Object.fromEntries(derived.columns.map((column, i) => [column, row[i]]));
+      append((index ? ',' : '') + JSON.stringify(record));
+    }
+    append(']\n');
+  } else {
+    append(derived.columns.map(value => escapeCsvCell(value, false)).join(',') + '\n');
+    for (const row of derived.rows) append(row.map(value => escapeCsvCell(value, false)).join(',') + '\n');
+  }
+  return { parsed: derived, buffer: Buffer.from(chunks.join(''), 'utf8') };
 }

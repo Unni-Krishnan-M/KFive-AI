@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "startedAt": "2026-12-16T04:09:05.344Z",
+  "checks": [
+    "Two authenticated API processes raced distinct workflows for one owner. Exactly one run and provider call were admitted. The other owner completed independently and could not cancel the first run.",
+    "With the executor suspended, remote cancellation persisted once, kept the active slot occupied and blocked deletion. Resuming the executor delivered cancellation, closed the upstream HTTP stream and recorded one terminal cancellation visible to both replicas.",
+    "After cancellation, the same owner ran a different workflow through the second replica and both replicas read its successful result.",
+    "A continuing executor renewed its Mongo lease. Restarting its peer preserved that fresh run and owner exclusion. After the executor was suspended through actual Mongo lease expiry, a peer restart recovered exactly one interrupted run, and a replacement succeeded. Late provider output buffered before the original executor resumed produced no delta or completion and left both histories unchanged.",
+    "Startup reconciliation interrupted a stale pre-lease active history, preserved a fresh unclaimed history exactly, and issued no provider request for either.",
+    "Exact fixture container, network and scratch directory removed; Docker volume inventory preserved"
+  ],
+  "mongoImage": "sha256:c53852c00c23ca9f23fc39690350ffa9a80e3642fe8f96879726d8da0abe80a7",
+  "finishedAt": "2026-12-16T04:09:28.386Z"
+}

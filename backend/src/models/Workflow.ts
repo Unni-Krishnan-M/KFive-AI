@@ -136,6 +136,7 @@ export const workflowDefinitionSchema = new Schema({
 }, { _id: false, strict: 'throw' });
 
 const workflowSchema = new Schema({
+  admissionVersion: { type: Schema.Types.ObjectId, select: false },
   quotaSlot: { type: Number, min: 0, max: WORKFLOW_MAX_PER_OWNER - 1, immutable: true, select: false,
     validate: { validator: (value: number | undefined) => value === undefined || Number.isInteger(value), message: 'Invalid workflow quota slot' } },
   ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true, index: true },

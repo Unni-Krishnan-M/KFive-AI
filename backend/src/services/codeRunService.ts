@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { Queue } from 'bullmq';
 import { getCodeRunsQueue } from '@/config/queues';
 import { getQueueRedisClient } from '@/config/redis';
@@ -52,7 +53,7 @@ export interface CodeRunRecord {
 
 export interface CodeRunCreateData {
   userId: string;
-  projectId?: unknown;
+  projectId?: RecordId;
   language: CodeLanguage;
   runtimeVersion: string;
   source: string;

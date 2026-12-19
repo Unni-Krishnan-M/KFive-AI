@@ -68,6 +68,10 @@ function statefulRepository(overrides: Partial<WorkflowRunRepository> = {}): Wor
       const updated = { ...current, ...changes, timeline: [...current.timeline, ...events].slice(-50) } as WorkflowRunRecord;
       records.set(requestedRun, updated); return updated;
     },
+    async beginExecution(owner, id, at) {
+      return this.transition(owner, id, ['queued'], { status: 'running', startedAt: at }, [{ sequence: 2, type: 'started', timestamp: at }]);
+    },
+    async renewExecution(owner, id) { const row = records.get(id); return row?.ownerId === owner && row.status === 'running'; },
     async interruptActive() { return 0; },
     ...overrides,
   };
@@ -178,8 +182,11 @@ describe('WorkflowRunService', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('preserves atomic admission rejection and releases the execution lease without provider work', async () => {
-    const create = jest.fn().mockRejectedValue(new WorkflowRunError('Full', 'WORKFLOW_RUN_LIMIT_REACHED', 409));
+  it.each([
+    new WorkflowRunError('Full', 'WORKFLOW_RUN_LIMIT_REACHED', 409),
+    new WorkflowRunError('Busy', 'WORKFLOW_RUN_BUSY', 429),
+  ])('preserves atomic admission rejection and releases the execution lease without provider work', async error => {
+    const create = jest.fn().mockRejectedValue(error);
     const selectProvider = jest.fn(() => provider(async () => undefined));
     const service = new WorkflowRunService(
       statefulRepository({ countByOwner: async () => 499, create }), workflows() as any,
@@ -187,7 +194,7 @@ describe('WorkflowRunService', () => {
     );
     for (let attempt = 0; attempt < 2; attempt++) {
       await expect(service.execute(await service.prepare(ownerId, workflowId, { input: 'notes' }), () => undefined))
-        .rejects.toMatchObject({ code: 'WORKFLOW_RUN_LIMIT_REACHED', statusCode: 409 });
+        .rejects.toMatchObject({ code: error.code, statusCode: error.statusCode });
     }
     expect(create).toHaveBeenCalledTimes(2);
     expect(selectProvider).not.toHaveBeenCalled();

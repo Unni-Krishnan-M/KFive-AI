@@ -1,3 +1,4 @@
+import type { RecordId } from '@/models/recordId';
 import { Agent } from '@/models/Agent';
 import { AgentRunModel } from '@/models/AgentRun';
 import { getEnvironment } from '@/config/environment';
@@ -64,7 +65,7 @@ export interface AgentUpdateInput {
 
 export interface AgentCreateData extends Required<AgentUpdateInput> {
   userId: string;
-  projectId?: unknown;
+  projectId?: RecordId;
 }
 
 export interface AgentRepository {

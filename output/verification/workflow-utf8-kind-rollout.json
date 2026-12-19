@@ -1,0 +1,36 @@
+{
+  "status": "PASS",
+  "old": "kfive-ai-backend:workflow-quota-20261211",
+  "image": "kfive-ai-backend:workflow-utf8-20261211",
+  "manifest": "sha256:30575a401e301ae69bee9e3d7b1a51fb6ba31e522928edbdc398b93ce566e16a",
+  "config": "sha256:aca0df8a4f7e4eee5be9101a0927f513e7dbd1691d3343bfc266ec33530503be",
+  "audit": {
+    "moderate": 3,
+    "high": 0,
+    "critical": 0
+  },
+  "startedAt": "2026-12-11T10:08:49.544Z",
+  "collectionsBefore": {
+    "agents": 0,
+    "conversations": 0,
+    "documents": 0,
+    "users": 0,
+    "datasets": 0,
+    "workflows": 0,
+    "projects": 0,
+    "notebooks": 0,
+    "ragsources": 0,
+    "agentruns": 0,
+    "notebookruns": 0,
+    "workflowruns": 0,
+    "ragvectorregistries": 0,
+    "benchmarkruns": 0,
+    "coderuns": 0,
+    "repositoryanalyses": 0
+  },
+  "runtimeImageID": "docker.io/library/import-2026-12-11@sha256:eae556d64362211c53112990c3c3de3ce993793dc90caa5abe62321851e91c62",
+  "mongoose": "9.13.4",
+  "protectedResources": 7,
+  "indexesMatched": true,
+  "finishedAt": "2026-12-11T10:08:58.485Z"
+}

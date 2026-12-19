@@ -1,13 +1,13 @@
 {
   "status": "PASS",
-  "startedAt": "2026-12-11T04:01:03.036Z",
+  "startedAt": "2026-12-16T04:08:57.344Z",
   "checks": [
     "Missing index fails closed; read-only inspection and idempotent additive index migration preserve 96 legacy definitions across project/global scopes",
     "Eight independent production-repository processes: exactly four admissions and 28 quota rejections; deletion releases one slot; another owner has independent capacity",
     "Mongo restart preserves the enforcing index and full-owner rejection",
     "Compiled production app with real registration/access-token middleware: concurrent 100-definition boundary returns one 201/three WORKFLOW_LIMIT_REACHED 409s, missing auth 401, second-owner read/delete 404 and separate list/capacity, private slot omission, API restart persistence and deletion/reuse; all 99 legacy records unchanged",
-    "Exact fixture container/network removed; Docker volume inventory preserved"
+    "Exact fixture container, network and scratch directory removed; Docker volume inventory preserved"
   ],
   "mongoImage": "sha256:c53852c00c23ca9f23fc39690350ffa9a80e3642fe8f96879726d8da0abe80a7",
-  "finishedAt": "2026-12-11T04:01:11.228Z"
+  "finishedAt": "2026-12-16T04:09:05.049Z"
 }

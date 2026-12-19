@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "finishedAt": "2026-12-17T05:42:56.717Z",
+  "startingLegacyRecords": 99,
+  "concurrentWriters": 2,
+  "admitted": 1,
+  "rejectedStatus": 409,
+  "rejectedCode": "DATASET_LIMIT_REACHED",
+  "otherOwnerAdmitted": true,
+  "replacementAfterDeletion": true,
+  "ownerRecords": 100,
+  "totalFiles": 101
+}

@@ -18,6 +18,14 @@ describe('NdjsonParser', () => {
     expect(parser.finish()).toEqual([{ done: true }]);
   });
 
+  it('preserves a UTF-8 character split across raw HTTP buffers', () => {
+    const parser = new NdjsonParser<{ text: string }>();
+    const bytes = Buffer.from('{"text":"a🌍b"}\n');
+    const split = bytes.indexOf('🌍') + 2;
+    expect(parser.push(bytes.subarray(0, split))).toEqual([]);
+    expect(parser.push(bytes.subarray(split))).toEqual([{ text: 'a🌍b' }]);
+  });
+
   it('rejects malformed complete records instead of silently dropping them', () => {
     const parser = new NdjsonParser();
     expect(() => parser.push('{not-json}\n')).toThrow(SyntaxError);
